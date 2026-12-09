@@ -664,6 +664,28 @@
   .slot-head.is-complete { background: var(--success-tint); }
   .slot-head.is-complete .slot-time, .slot-head.is-complete .slot-count-num { color: var(--success); }
   .pickup-summary { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted); margin: -4px 0 0; }
+  .pickup-toolbar { position: sticky; top: 0; z-index: 5; display: flex; flex-direction: column; gap: 8px; padding: 8px 0; background: var(--bg, var(--surface)); }
+  .pickup-toolbar #pickupSearch { width: 100%; font-size: 16px; padding: 12px 14px; }
+  .pickup-views { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border: 1px solid var(--line); border-radius: var(--radius-m); overflow: hidden; }
+  .pickup-view-btn { font: inherit; font-size: 14px; font-weight: 600; padding: 10px 6px; border: 0; background: var(--surface); color: var(--ink-soft, var(--ink)); cursor: pointer; }
+  .pickup-view-btn + .pickup-view-btn { border-left: 1px solid var(--line); }
+  .pickup-view-btn.is-on { background: var(--accent); color: #fff; }
+  .pickup-hint { font-size: 12px; color: var(--muted); }
+  .pickup-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  @media (min-width: 600px) { .pickup-cards { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); } }
+  .pickup-card { font: inherit; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 8px 12px; text-align: center;
+    background: var(--surface); border: 2px solid var(--line); border-radius: var(--radius-m); color: var(--ink); cursor: pointer; min-width: 0; }
+  .pickup-card-photo { position: relative; }
+  .pickup-card .avatar-lg { width: 88px; height: 88px; font-size: 28px; }
+  .pickup-card-name { font-size: 15px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+  .pickup-card-meta { font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
+  .pickup-card.is-done { border-color: var(--success); background: var(--success-tint); }
+  .pickup-card.is-done .pickup-card-meta { color: var(--success); font-weight: 600; }
+  .pickup-card-tick { position: absolute; right: -4px; bottom: -4px; width: 30px; height: 30px; border-radius: 50%; background: var(--success); color: #fff;
+    display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 700; border: 2px solid var(--surface); }
+  .pickup-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pickup-pill { font: inherit; font-size: 15px; font-weight: 500; padding: 10px 14px; border-radius: 999px; border: 2px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+  .pickup-pill.is-done { background: var(--success); border-color: var(--success); color: #fff; }
   .pickup-row { display: flex; align-items: stretch; gap: 8px; }
   .pickup-row .lookup-item { flex: 1; min-width: 0; }
   .pickup-row.is-done .lookup-item { opacity: 0.62; }
@@ -2749,7 +2771,9 @@
       screen: "tab",           // "tab" | "camera" | "scanned" | "pin"
       registrantId: null,
       personTab: "checkin",    // sub-tab within the scanned card: "checkin" | "details"
-      otherPage: null,         // which page is open within "Other": null (landing) | "airport" | "dietary" | "teams"
+      otherPage: null,
+      pickupSearch: "",
+      pickupView: (function () { try { return localStorage.getItem("qrPickupView") || "list"; } catch (e) { return "list"; } })(),         // which page is open within "Other": null (landing) | "airport" | "dietary" | "teams"
       pinError: false,
       staffUnlocked: true,
       peopleSearch: "",
@@ -2863,14 +2887,23 @@
     img.replaceWith(Object.assign(document.createElement("div"), { className: "photo-viewer-missing", textContent: "Couldn\u2019t load this photo" }));
   }, true);
 
-  function timeToMinutes(t) {
-    if (t == null || t === "") return 0;
-    var m = String(t).match(/(\d+):(\d+)\s*(AM|PM)/i);
-    if (!m) return 0;
-    var h = parseInt(m[1], 10) % 12;
-    var min = parseInt(m[2], 10);
-    if (/PM/i.test(m[3])) h += 12;
+  // Pickup times come in many spellings ("9am", "9:00 AM", "10 am", "31 Dec, 9:00 am").
+  // Returns minutes after midnight, or -1 if there's no time in it.
+  function parseClock(t) {
+    if (t == null || t === "") return -1;
+    var str = String(t);
+    var m = str.match(/(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\.?|p\.?m\.?)/i);
+    if (!m) { m = str.match(/(\d{1,2})[:.](\d{2})/); if (!m) return -1; }
+    var h = parseInt(m[1], 10), min = m[2] ? parseInt(m[2], 10) : 0;
+    if (h > 23 || min > 59) return -1;
+    if (m[3]) { h = h % 12; if (/p/i.test(m[3])) h += 12; }
     return h * 60 + min;
+  }
+  function timeToMinutes(t) { var v = parseClock(t); return v < 0 ? 0 : v; }
+  function clockLabel(mins) {
+    var h = Math.floor(mins / 60), m = mins % 60, ap = h >= 12 ? "pm" : "am";
+    h = h % 12; if (h === 0) h = 12;
+    return h + (m ? ":" + (m < 10 ? "0" : "") + m : "") + ap;
   }
 
   function nowTime() {
@@ -3951,7 +3984,8 @@
     if (tab === "details" && view.registrantId) loadDetails(view.registrantId);
   }
 
-  function setOtherPage(page) { view.otherPage = page; render(); }
+  var pickupTyping = false;
+  function setOtherPage(page) { view.otherPage = page; view.pickupSearch = ""; pickupTyping = false; render(); }
 
   function otherBack() { view.otherPage = null; render(); }
 
@@ -4652,34 +4686,61 @@
 
       var body = "";
       if (view.otherPage === "airport") {
-        var pickups = state.registrants.filter(function (r) { return r.needsPickup; });
-        pickups.sort(function (a, b) { return timeToMinutes(a.pickupTime) - timeToMinutes(b.pickupTime); });
-        if (pickups.length) {
-          var slots = [];
-          pickups.forEach(function (r) {
-            var slot = slots.length && slots[slots.length - 1].time === r.pickupTime ? slots[slots.length - 1] : null;
-            if (!slot) { slot = { time: r.pickupTime, people: [] }; slots.push(slot); }
-            slot.people.push(r);
-          });
-          var pickedTotal = pickups.filter(function (r) { return r.pickedUp; }).length;
-          body = '<div class="pickup-summary"><span>' + pickups.length + ' need airport pickup</span><span class="mono">' + pickedTotal + ' picked up &middot; ' + (pickups.length - pickedTotal) + ' to go</span></div>' +
-            slots.map(function (slot) {
-              var done = slot.people.filter(function (r) { return r.pickedUp; }).length;
-              var complete = done === slot.people.length;
-              return '<div class="slot-head' + (complete ? ' is-complete' : '') + '">' +
-                  '<span class="slot-time">' + esc(slot.time) + '</span>' +
-                  '<span class="slot-count"><span class="slot-count-num">' + done + ' / ' + slot.people.length + '</span><span class="slot-count-label">picked up' + (complete ? ' &#10003;' : '') + '</span></span>' +
-                '</div>' +
-                '<div class="lanyard-list">' + slot.people.map(function (r) {
-                  return '<div class="pickup-row' + (r.pickedUp ? ' is-done' : '') + '">' +
-                    '<button class="pickup-check' + (r.pickedUp ? ' is-checked' : '') + '" data-action="askPickup" data-id="' + r.id + '" type="button" role="checkbox" aria-checked="' + (r.pickedUp ? 'true' : 'false') + '" aria-label="Picked up: ' + esc(r.name) + '">&#10003;</button>' +
-                    rowHtml(r, esc(r.ward) + (r.pickedUp && r.pickedUpAt ? ' &middot; picked up ' + esc(r.pickedUpAt) : '')) +
-                  '</div>';
-                }).join("") + '</div>';
-            }).join("");
-        } else {
-          body = '<div class="empty-note">No one currently needs airport pickup.</div>';
-        }
+        var allPickups = state.registrants.filter(function (r) { return r.needsPickup; });
+        var pq = view.pickupSearch.trim().toLowerCase();
+        var pickups = pq ? allPickups.filter(function (r) {
+          return (r.name + " " + (r.ward || "") + " " + r.id).toLowerCase().indexOf(pq) !== -1;
+        }) : allPickups;
+        // One section per pickup time ("9am", "10am" ...); people with no time go last.
+        var slotMap = {};
+        pickups.forEach(function (r) {
+          var mins = parseClock(r.pickupTime);
+          var key = mins < 0 ? "none" : String(mins);
+          if (!slotMap[key]) slotMap[key] = { mins: mins < 0 ? 99999 : mins, time: mins < 0 ? "No time set" : clockLabel(mins), people: [] };
+          slotMap[key].people.push(r);
+        });
+        var slots = Object.keys(slotMap).map(function (k) { return slotMap[k]; }).sort(function (a, b) { return a.mins - b.mins; });
+        slots.forEach(function (sl) { sl.people.sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); }); });
+        var pickedTotal = allPickups.filter(function (r) { return r.pickedUp; }).length;
+        var pv = view.pickupView;
+        var viewBtn = function (k, label) {
+          return '<button class="pickup-view-btn' + (pv === k ? ' is-on' : '') + '" data-action="pickupView" data-view="' + k + '" type="button" aria-pressed="' + (pv === k) + '">' + label + '</button>';
+        };
+        var personHtml = function (r) {
+          if (pv === "cards") {
+            return '<button class="pickup-card' + (r.pickedUp ? ' is-done' : '') + '" data-action="askPickup" data-id="' + r.id + '" type="button" aria-label="' + (r.pickedUp ? 'Picked up: ' : 'Mark picked up: ') + esc(r.name) + '">' +
+              '<span class="pickup-card-photo">' + avatarHtml(r, true) + (r.pickedUp ? '<span class="pickup-card-tick">&#10003;</span>' : '') + '</span>' +
+              '<span class="pickup-card-name">' + esc(r.name) + '</span>' +
+              '<span class="pickup-card-meta">' + (r.pickedUp ? 'Picked up' + (r.pickedUpAt ? ' ' + esc(r.pickedUpAt) : '') : esc(r.ward || '')) + '</span>' +
+            '</button>';
+          }
+          if (pv === "pills") {
+            return '<button class="pickup-pill' + (r.pickedUp ? ' is-done' : '') + '" data-action="askPickup" data-id="' + r.id + '" type="button">' +
+              (r.pickedUp ? '&#10003; ' : '') + esc(r.name) + '</button>';
+          }
+          return '<div class="pickup-row' + (r.pickedUp ? ' is-done' : '') + '">' +
+            '<button class="pickup-check' + (r.pickedUp ? ' is-checked' : '') + '" data-action="askPickup" data-id="' + r.id + '" type="button" role="checkbox" aria-checked="' + (r.pickedUp ? 'true' : 'false') + '" aria-label="Picked up: ' + esc(r.name) + '">&#10003;</button>' +
+            rowHtml(r, esc(r.ward) + (r.pickedUp && r.pickedUpAt ? ' &middot; picked up ' + esc(r.pickedUpAt) : '')) +
+          '</div>';
+        };
+        var wrapCls = pv === "cards" ? "pickup-cards" : (pv === "pills" ? "pickup-pills" : "lanyard-list");
+        body = '<div class="pickup-toolbar">' +
+            '<input class="text-input" id="pickupSearch" type="search" inputmode="search" autocomplete="off" placeholder="Search a name" value="' + esc(view.pickupSearch) + '">' +
+            '<div class="pickup-views" role="group" aria-label="View">' + viewBtn("list", "List") + viewBtn("cards", "Cards") + viewBtn("pills", "Names") + '</div>' +
+          '</div>' +
+          '<div class="pickup-summary"><span>' + allPickups.length + ' need airport pickup</span><span class="mono">' + pickedTotal + ' picked up &middot; ' + (allPickups.length - pickedTotal) + ' to go</span></div>' +
+          (pv !== "list" ? '<div class="pickup-hint">Tap a person to mark them picked up.</div>' : '') +
+          (pickups.length
+            ? slots.map(function (slot) {
+                var done = slot.people.filter(function (r) { return r.pickedUp; }).length;
+                var complete = done === slot.people.length;
+                return '<div class="slot-head' + (complete ? ' is-complete' : '') + '">' +
+                    '<span class="slot-time">' + esc(slot.time) + '</span>' +
+                    '<span class="slot-count"><span class="slot-count-num">' + done + ' / ' + slot.people.length + '</span><span class="slot-count-label">picked up' + (complete ? ' &#10003;' : '') + '</span></span>' +
+                  '</div>' +
+                  '<div class="' + wrapCls + '">' + slot.people.map(personHtml).join("") + '</div>';
+              }).join("")
+            : '<div class="empty-note">' + (pq ? 'No one needing a pickup matches &ldquo;' + esc(view.pickupSearch) + '&rdquo;.' : 'No one currently needs airport pickup.') + '</div>');
       } else if (view.otherPage === "dietary") {
         var withDiet = state.registrants.filter(function (r) { return r.dietary && String(r.dietary).trim(); });
         // Known categories and the spellings that count as them. Anything else goes to "Other".
@@ -4767,6 +4828,12 @@
           '<h2 class="screen-title">' + esc(pageTitle) + '</h2>' +
           '<button class="back-link" data-action="otherBack" type="button">Back</button>' +
         '</div>' + body;
+      var pickupInput = document.getElementById("pickupSearch");
+      if (pickupInput) {
+        if (pickupTyping) { pickupInput.focus(); var pkv = pickupInput.value; pickupInput.setSelectionRange(pkv.length, pkv.length); }
+        pickupInput.addEventListener("input", function () { pickupTyping = true; view.pickupSearch = pickupInput.value; render(); });
+        pickupInput.addEventListener("blur", function () { setTimeout(function () { if (document.activeElement !== document.getElementById("pickupSearch")) pickupTyping = false; }, 0); });
+      }
       // keep the "YSA-A0001 to YSA-A0004" line in step with the two number boxes, without re-rendering
       var updateWalkinRange = function () {
         var s = parseInt(document.getElementById("walkinStart").value, 10);
@@ -5588,6 +5655,11 @@
       else if (action === "backFromScanned") backFromScanned();
       else if (action === "personTab") setPersonTab(t.getAttribute("data-tab"));
       else if (action === "askPickup") askPickup(t.getAttribute("data-id"));
+      else if (action === "pickupView") {
+        view.pickupView = t.getAttribute("data-view") || "list";
+        try { localStorage.setItem("qrPickupView", view.pickupView); } catch (e) {}
+        render();
+      }
       else if (action === "askTask") askTask(t.getAttribute("data-id"), t.getAttribute("data-task"));
       else if (action === "confirmYes") answerPickup(true);
       else if (action === "confirmNo") answerPickup(false);
