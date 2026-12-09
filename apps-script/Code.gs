@@ -216,10 +216,11 @@ function syncCheckedInFromTasks_(sh, map, row, body) {
   for (var i = 0; i < CHECKIN_TASK_HEADERS.length; i++) {
     if (!cellIsYes_(sh, map, row, CHECKIN_TASK_HEADERS[i])) { allYes = false; break; }
   }
-  if (!allYes || cellIsYes_(sh, map, row, 'Checked In')) return;
+  if (!allYes || cellIsYes_(sh, map, row, 'Checked In')) return false;
   sh.getRange(row, col_(map, 'Checked In')).setValue('Yes');
   writeStamp_(sh, row, col_(map, 'Checked In At'), nowStamp_());
   writeBy_(sh, map, row, 'Checked In By', body, true);
+  return true;
 }
 
 // "Who did it" columns: the staff name the phone sends as body.by. Blank when cleared.
@@ -276,7 +277,7 @@ function doGet(e) {
       syncLostFromRegistrants_(registrants);   // Live.gs
       return jsonOut_({ ok: true, rev: rev, registrants: registrants, walkinPrintedTo: getWalkinPrintedTo_() });
     }
-    if (action === 'rev') return jsonOut_(revInfo_());   // Live.gs
+    if (action === 'rev') return jsonOut_(revInfo_(e.parameter));   // Live.gs
     if (action === 'search') return jsonOut_(searchPeople_(e.parameter.q));
     if (action === 'person') {
       return jsonOut_(personDetails_(e.parameter.id));
@@ -343,7 +344,7 @@ function handlePost_(body) {
       writeStamp_(sh, row, col_(map, 'Checked In At'), nowStamp_());
       writeBy_(sh, map, row, 'Checked In By', body, true);
     }
-    return ({ ok: true, registrant: rowToRegistrant_(sh.getRange(row, 1, 1, sh.getLastColumn()).getValues()[0], map) });
+    return ({ ok: true, already: alreadyIn, registrant: rowToRegistrant_(sh.getRange(row, 1, 1, sh.getLastColumn()).getValues()[0], map) });
   }
 
   // setLost carries an explicit true/false (same idea as markPickedUp) so a retry
@@ -418,8 +419,8 @@ function handlePost_(body) {
     if (on) writeStamp_(sh, rowT, col_(map, cols[1]), nowStamp_());
     else sh.getRange(rowT, col_(map, cols[1])).setValue('');
     writeBy_(sh, map, rowT, cols[2], body, on);
-    syncCheckedInFromTasks_(sh, map, rowT, body);
-    return ({ ok: true, registrant: rowToRegistrant_(sh.getRange(rowT, 1, 1, sh.getLastColumn()).getValues()[0], map) });
+    var justIn = syncCheckedInFromTasks_(sh, map, rowT, body);
+    return ({ ok: true, justCheckedIn: !!justIn, registrant: rowToRegistrant_(sh.getRange(rowT, 1, 1, sh.getLastColumn()).getValues()[0], map) });
   }
 
   // Print tab "Reset printing": everyone back to not printed, except walk-ins (their blank card is their lanyard).

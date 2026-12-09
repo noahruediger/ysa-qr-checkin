@@ -714,6 +714,28 @@
   .pickup-pill { font: inherit; font-size: 15px; font-weight: 500; padding: 10px 14px; border-radius: 999px; border: 2px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
   .pickup-pill.is-done { background: var(--success); border-color: var(--success); color: #fff; }
   .pickup-row { display: flex; align-items: stretch; gap: 8px; }
+  /* ---------- Dashboard: Live activity ---------- */
+  .live-feed { display: flex; flex-direction: column; gap: 10px; }
+  .live-feed-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; font-weight: 600; }
+  .live-feed-head > span:first-child { display: inline-flex; align-items: center; gap: 8px; }
+  .live-feed-sub { font-size: 11.5px; font-weight: 400; color: var(--muted); }
+  .live-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 0 var(--success); animation: liveDot 1.6s ease-out infinite; }
+  .live-dot.is-off { background: var(--critical); animation: none; }
+  @keyframes liveDot { 0% { box-shadow: 0 0 0 0 rgba(56, 118, 29, .5); } 100% { box-shadow: 0 0 0 8px rgba(56, 118, 29, 0); } }
+  .live-feed-list { display: flex; flex-direction: column; gap: 6px; max-height: 420px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .live-feed-item { font: inherit; text-align: left; display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px;
+    border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface); color: var(--ink); }
+  button.live-feed-item { cursor: pointer; }
+  button.live-feed-item:hover { border-color: var(--accent); }
+  .live-feed-item.is-new { animation: liveNew 8s ease-out both; }
+  @keyframes liveNew { 0% { background: var(--accent-tint); border-color: var(--accent); transform: translateY(-4px); } 6% { transform: none; } 100% { background: var(--surface); border-color: var(--line); } }
+  .live-feed-icon { flex: none; width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700; background: var(--surface-2); color: var(--ink-soft, var(--ink)); }
+  .live-feed-icon.is-good { background: var(--success-tint); color: var(--success); }
+  .live-feed-icon.is-lost { background: var(--critical-tint); color: var(--critical); }
+  .live-feed-icon.is-task { background: var(--accent-tint); color: var(--accent-ink); }
+  .live-feed-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .live-feed-line { font-size: 14px; overflow-wrap: anywhere; }
+  .live-feed-meta { font-size: 11.5px; color: var(--muted); }
   .pickup-row .lookup-item { flex: 1; min-width: 0; }
   .pickup-row.is-done .lookup-item { opacity: 0.62; }
   .pickup-check {
@@ -1076,6 +1098,8 @@
     .screen-tab-dashboard { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 16px; }
     .screen-tab-dashboard > .screen-title { grid-column: 1 / -1; }
     .screen-tab-dashboard > .lost-panel { grid-column: 1 / -1; }
+    .screen-tab-dashboard > .live-feed { grid-column: 2; grid-row: span 2; }
+    .screen-tab-dashboard .live-feed-list { max-height: 560px; }
     .screen-tab-dashboard .stat-grid { grid-column: 1 / -1; grid-template-columns: repeat(4, 1fr); }
 
     /* Person: two columns */
@@ -3268,7 +3292,7 @@
     if (tabName === "other") view.otherPage = null;
     render();
     if (tabName === "settings") loadStaff();
-    if (tabName === "dashboard") heartbeat(true);
+    if (tabName === "dashboard") { heartbeat(true); setTimeout(pollRev, 0); }
   }
 
   function openCamera(mode) {
@@ -4063,13 +4087,95 @@
   try { dismissedLost = JSON.parse(localStorage.getItem(DISMISSED_LOST_STORE) || "{}") || {}; } catch (e) { dismissedLost = {}; }
   var alertedLost = {};        // id + at that already beeped on this phone
 
+  // ---------- Dashboard "Live activity" card ----------
+  // The Sheet keeps the last ~40 changes (Live.gs). While the Dashboard is open, the rev poll
+  // also asks for any events newer than the last one we have, so changes from every phone
+  // show up here within a few seconds.
+  var liveFeed = [];           // newest first: { s, t, a, id, n, tm, d, by, arrived }
+  var feedSeq = null;          // highest event number we have; null = not loaded yet
+  var feedSupported = null;    // false = the Sheet's script is older than this feature
+  var feedClockOffset = 0;     // Sheet clock minus this device's clock (ms)
+  function dashboardOpen() { return view.screen === "tab" && view.activeTab === "dashboard"; }
+  function applyFeed(d) {
+    if (!d || d.feed === undefined) { if (d && d.ok !== false) feedSupported = false; return false; }
+    feedSupported = true;
+    if (typeof d.serverTime === "number") feedClockOffset = d.serverTime - Date.now();
+    var firstLoad = feedSeq === null;
+    var have = {};
+    liveFeed.forEach(function (ev) { have[ev.s] = true; });
+    var added = 0;
+    (d.feed || []).forEach(function (ev) {
+      if (!ev || have[ev.s]) return;
+      ev.arrived = firstLoad ? 0 : Date.now();
+      liveFeed.push(ev); added++;
+    });
+    liveFeed.sort(function (a, b) { return b.s - a.s; });
+    if (liveFeed.length > 60) liveFeed.length = 60;
+    if (typeof d.feedSeq === "number") {
+      if (feedSeq !== null && d.feedSeq < feedSeq) { liveFeed = (d.feed || []).slice().reverse(); }   // counter was reset on the Sheet
+      feedSeq = d.feedSeq;
+    }
+    return added > 0 || firstLoad;
+  }
+  function feedTime(ev) {
+    var d = new Date(ev.t - feedClockOffset), h = d.getHours() % 12 || 12, m = d.getMinutes();
+    return h + ":" + (m < 10 ? "0" : "") + m + (d.getHours() >= 12 ? " pm" : " am");
+  }
+  function feedIcon(ev) {
+    var a = ev.a, d = String(ev.d || "");
+    if (a === "setLost" || a === "toggleLost") return /lost/i.test(d) ? ["&#128680;", "is-lost"] : ["&#10003;", "is-good"];
+    if (a === "uncheckin" || /undone|untick|reset/i.test(d)) return ["&#8617;", "is-undo"];
+    if (a === "checkin" || /now checked in/i.test(d)) return ["&#10003;", "is-good"];
+    if (a === "markTask") return /shirt/i.test(d) ? ["&#128085;", "is-task"] : ["&#128230;", "is-task"];
+    if (a === "markPickedUp") return ["&#9992;", "is-task"];
+    if (a === "registerWalkin") return ["+", "is-good"];
+    if (a === "markPrinted") return ["&#128424;", "is-undo"];
+    return ["&bull;", "is-undo"];
+  }
+  function liveFeedHtml() {
+    var body;
+    if (!BACKEND_URL) body = '<div class="empty-note">Connect this device to the Sheet (Settings) to see changes as they happen.</div>';
+    else if (feedSupported === false) body = '<div class="empty-note">The Sheet&rsquo;s Apps Script needs updating before live activity can show here.</div>';
+    else if (feedSeq === null) body = '<div class="empty-note">Loading recent activity&hellip;</div>';
+    else if (!liveFeed.length) body = '<div class="empty-note">Nothing yet. Check-ins and ticks from every phone will appear here as they happen.</div>';
+    else {
+      var now = Date.now();
+      body = '<div class="live-feed-list">' + liveFeed.map(function (ev) {
+        var ic = feedIcon(ev);
+        var age = ev.arrived ? now - ev.arrived : 99999;
+        var fresh = age < 8000;
+        var who = ev.n || ev.id || "";
+        var meta = [ev.tm ? (/^team\b/i.test(ev.tm) ? esc(ev.tm) : "Team " + esc(ev.tm)) : "", ev.by ? "by " + esc(ev.by) : "", esc(feedTime(ev))].filter(Boolean).join(" &middot; ");
+        var inner =
+          '<span class="live-feed-icon ' + ic[1] + '" aria-hidden="true">' + ic[0] + '</span>' +
+          '<span class="live-feed-text">' +
+            '<span class="live-feed-line">' + (who ? '<b>' + esc(who) + '</b> &middot; ' : '') + esc(ev.d || "") + '</span>' +
+            '<span class="live-feed-meta">' + meta + '</span>' +
+          '</span>';
+        var cls = 'live-feed-item' + (fresh ? ' is-new' : '');
+        var style = fresh ? ' style="animation-delay:-' + age + 'ms"' : '';
+        return ev.id
+          ? '<button class="' + cls + '"' + style + ' data-action="scan" data-id="' + esc(ev.id) + '" type="button">' + inner + '</button>'
+          : '<div class="' + cls + '"' + style + '>' + inner + '</div>';
+      }).join("") + '</div>';
+    }
+    return '<div class="card live-feed">' +
+      '<div class="live-feed-head"><span><span class="live-dot' + (sheetReachable === false ? ' is-off' : '') + '" aria-hidden="true"></span>Live activity</span>' +
+        '<span class="live-feed-sub">' + (sheetReachable === false ? 'paused: offline' : 'updates every few seconds') + '</span></div>' +
+      body + '</div>';
+  }
+
   function pollRev() {
     if (!BACKEND_URL || document.hidden || revBusy || revSupported === false || accessWaiting) return;
     revBusy = true;
     lastRevPoll = Date.now();
-    trackedFetch(apiUrl({ action: "rev" })).then(function (d) {
+    var wantFeed = dashboardOpen() && feedSupported !== false;
+    var revParams = { action: "rev" };
+    if (wantFeed) revParams.feed = feedSeq === null ? 0 : feedSeq;
+    trackedFetch(apiUrl(revParams)).then(function (d) {
       revBusy = false;
       if (!d) return;
+      if (wantFeed && d.ok !== false && applyFeed(d) && dashboardOpen() && !viewBlocksRefreshRender()) renderKeepingScroll();
       if (d.ok === false) {
         if (isAccessError(d.error)) { handleAccessBlocked(d.error); return; }
         if (/unknown action/i.test(String(d.error || ""))) { revSupported = false; PEOPLE_REFRESH_MS = PEOPLE_REFRESH_LEGACY_MS; }
@@ -4084,7 +4190,7 @@
     }, function () { revBusy = false; });
   }
   setInterval(function () {
-    if (Date.now() - lastRevPoll >= REV_POLL_MS) pollRev();
+    if (Date.now() - lastRevPoll >= (dashboardOpen() ? 3000 : REV_POLL_MS)) pollRev();
   }, 2000);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) pollRev(); });
 
@@ -4798,6 +4904,7 @@
           '</div>' +
           '<div class="id-print-note" style="margin-top:6px">' + checkedInCount + ' of ' + totalCount + ' registrants checked in so far</div>' +
         '</div>' +
+        liveFeedHtml() +
         teamBreakdown +
         staffPresenceHtml();
       return;
