@@ -255,6 +255,33 @@
   .sync-box.is-offline { background: var(--critical-tint); border-color: transparent; color: var(--critical); }
   .sync-box.is-sending { background: var(--accent-tint); border-color: transparent; color: var(--accent-ink); }
   .sync-count { font-size: 13px; font-weight: 600; min-width: 1ch; text-align: right; }
+  #syncBox { cursor: pointer; }
+  #syncBox:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .sync-backdrop { position: fixed; z-index: 50; }
+  .modal.sync-modal { max-width: 420px; max-height: calc(100% - 40px); text-align: left; gap: 12px; }
+  .sync-head { display: flex; align-items: center; gap: 10px; font-family: "Fraunces", Georgia, serif; font-size: 18px; font-weight: 600; }
+  .sync-dot { width: 12px; height: 12px; border-radius: 50%; flex: none; background: var(--muted); }
+  .sync-tone-online .sync-dot { background: var(--success); }
+  .sync-tone-offline .sync-dot { background: var(--critical); }
+  .sync-tone-sending .sync-dot { background: var(--accent); animation: syncPulse 1.2s ease-in-out infinite; }
+  @keyframes syncPulse { 50% { opacity: .35; } }
+  .sync-explain { font-size: 13.5px; color: var(--ink-soft, var(--ink)); line-height: 1.4; }
+  .sync-facts { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--radius-m); overflow: hidden; }
+  .sync-facts > div { display: flex; justify-content: space-between; gap: 10px; padding: 9px 12px; font-size: 13px; }
+  .sync-facts > div + div { border-top: 1px solid var(--line); }
+  .sync-facts span { color: var(--muted); }
+  .sync-list-title { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  .sync-list { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; max-height: 40vh; -webkit-overflow-scrolling: touch; }
+  .sync-item { border: 1px solid var(--line); border-radius: var(--radius-m); padding: 9px 11px; background: var(--surface-2); }
+  .sync-item.is-sending { border-color: var(--accent); }
+  .sync-item.is-failed { border-color: var(--critical); background: var(--critical-tint); }
+  .sync-item-top { display: flex; justify-content: space-between; gap: 8px; }
+  .sync-item-what { font-size: 14px; font-weight: 600; }
+  .sync-item-time { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .sync-item-who { font-size: 13px; }
+  .sync-item-status { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .sync-item.is-failed .sync-item-status { color: var(--critical); }
+  .sync-empty { font-size: 13.5px; color: var(--success); background: var(--success-tint); border-radius: var(--radius-m); padding: 10px 12px; }
   /* A spinning ring: faint full circle with a solid arc going round it. */
   #syncBoxText { display: inline-flex; align-items: center; gap: 6px; }
   .sync-spinner {
@@ -1384,7 +1411,7 @@
   <div class="app-wrap">
     <div class="app-shell" aria-label="QR Check-In app">
       <div class="loading-bar" id="loadingBar"></div>
-      <div class="sync-box is-offline" id="syncBox" role="status" aria-live="polite"><span id="syncBoxText">Offline</span></div>
+      <div class="sync-box is-offline" id="syncBox" role="button" tabindex="0" aria-haspopup="dialog" data-action="openSyncPanel" aria-live="polite"><span id="syncBoxText">Offline</span></div>
       <div class="alert-stack" id="alertStack" hidden aria-live="assertive"></div>
       <div class="phone-content" id="screen"></div>
       <div class="boot-screen" id="bootScreen" hidden role="status" aria-live="polite">
@@ -1475,6 +1502,7 @@
   var sheetReachable = null;    // null = not tried yet, true / false after the first request
   var pendingWrites = 0;        // changes queued or in flight
   var syncedOnce = false;       // at least one change has gone through while online
+  var lastSheetContact = 0;     // when the Sheet last answered (ms)
 
   function markReachable(ok) {
     var was = sheetReachable;
@@ -1510,8 +1538,9 @@
     }
     box.className = "sync-box " + cls;
     box.title = label;
-    box.setAttribute("aria-label", label);
+    box.setAttribute("aria-label", label + ". Tap for details.");
     txt.innerHTML = html;
+    if (typeof refreshSyncPanel === "function") refreshSyncPanel();
   }
 
   function setLoading(isLoading) {
@@ -1534,6 +1563,7 @@
     }
     return fetch(url, opts).then(function (r) {
       if (timer) clearTimeout(timer);
+      lastSheetContact = Date.now();
       markReachable(true);
       return r.json();
     }, function (err) {
@@ -1678,7 +1708,7 @@
   function saveDurableQueue() {
     try {
       var slim = durableQueue.map(function (j) {
-        return { uid: j.uid, seq: j.seq, payload: j.payload, tries: j.tries || 0, nextTry: j.nextTry || 0, lastError: j.lastError || "", settled: !!j.settled };
+        return { uid: j.uid, seq: j.seq, payload: j.payload, tries: j.tries || 0, nextTry: j.nextTry || 0, queuedAt: j.queuedAt || 0, lastError: j.lastError || "", settled: !!j.settled };
       });
       localStorage.setItem(WRITE_STORE, JSON.stringify(slim));
     } catch (e) { /* in-memory queue still retries this session */ }
@@ -1900,7 +1930,7 @@
       if (DURABLE_ACTIONS[payload.action]) {
         collapseDurable(payload);
         durableQueue.push({
-          uid: makeWriteUid(), seq: seq, payload: payload, tries: 0, nextTry: 0,
+          uid: makeWriteUid(), seq: seq, payload: payload, tries: 0, nextTry: 0, queuedAt: Date.now(),
           lastError: "", settled: false, resolve: resolve, reject: reject
         });
         saveDurableQueue();
@@ -1908,11 +1938,146 @@
         pumpWrites();
         return;
       }
-      memQueue.push({ seq: seq, payload: payload, resolve: resolve, reject: reject });
+      memQueue.push({ seq: seq, payload: payload, queuedAt: Date.now(), resolve: resolve, reject: reject });
       recountPending();
       pumpWrites();
     });
   }
+  // ---------- sync details card (tap the Online/Offline pill) ----------
+  var syncPanelOpen = false, syncPanelTimer = null;
+  function syncAgoText(ms) {
+    if (!ms) return "never";
+    var s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+    if (s < 10) return "just now";
+    if (s < 60) return s + " seconds ago";
+    var m = Math.round(s / 60);
+    if (m < 60) return m + " minute" + (m === 1 ? "" : "s") + " ago";
+    var h = Math.round(m / 60);
+    return h + " hour" + (h === 1 ? "" : "s") + " ago";
+  }
+  function clockOf(ms) {
+    if (!ms) return "";
+    var d = new Date(ms), h = d.getHours() % 12 || 12, m = d.getMinutes();
+    return h + ":" + (m < 10 ? "0" : "") + m + (d.getHours() >= 12 ? " pm" : " am");
+  }
+  function describeWrite(p) {
+    p = p || {};
+    var who = "";
+    if (p.id && typeof state !== "undefined" && state.registrants) {
+      var person = byId(state.registrants, p.id);
+      who = person && person.name ? person.name : p.id;
+    }
+    var what;
+    switch (p.action) {
+      case "checkin": what = "Checked in"; break;
+      case "uncheckin": what = "Undid check-in"; break;
+      case "markTask":
+        var t = findTask(p.task);
+        what = (p.value ? "Ticked " : "Unticked ") + (t ? t.label : p.task); break;
+      case "markPickedUp": what = p.value ? "Marked picked up from the airport" : "Undid airport pickup"; break;
+      case "setLost": what = p.value ? "Marked lost" : "Marked found"; break;
+      case "markPrinted": what = "Marked " + ((p.ids || []).length) + " lanyard" + ((p.ids || []).length === 1 ? "" : "s") + " printed"; who = ""; break;
+      case "registerWalkin": what = "Walk-in sign-up"; who = p.name || p.id || ""; break;
+      case "reportProblem": what = "Problem report"; who = p.by || ""; break;
+      case "setProblemStatus": what = "Problem status: " + (p.status || ""); who = ""; break;
+      case "walkinPrinted": what = "Blank walk-in cards printed"; who = ""; break;
+      case "resetPrinted": what = "Reset printing"; who = ""; break;
+      default: what = String(p.action || "Change");
+    }
+    return { what: what, who: who };
+  }
+  function syncPanelHtml() {
+    var online = typeof navigator === "undefined" || navigator.onLine !== false;
+    var head, tone;
+    if (!BACKEND_URL) { tone = "offline"; head = "Not connected to a Sheet"; }
+    else if (sheetReachable === false) { tone = "offline"; head = "Offline — can’t reach the Sheet"; }
+    else if (pendingWrites > 0) { tone = "sending"; head = "Sending changes to the Sheet"; }
+    else if (sheetReachable === null) { tone = "sending"; head = "Connecting to the Sheet…"; }
+    else { tone = "online"; head = "Online — everything is saved"; }
+    var explain = !BACKEND_URL
+      ? "This phone isn’t linked to the Sheet yet. Go to Settings and connect it."
+      : sheetReachable === false
+        ? (online ? "This device has internet, but the Sheet isn’t answering. Changes stay safe on this phone and send by themselves once it’s back."
+                  : "This device has no internet. Changes stay safe on this phone and send by themselves once you’re back online.")
+        : pendingWrites > 0
+          ? "Changes go to the Sheet one at a time. This list shrinks as each one lands."
+          : "The Sheet is answering and nothing is waiting to send.";
+    var jobs = [];
+    durableQueue.forEach(function (j) { jobs.push({ j: j, sending: writeBusy && sendingUid === j.uid }); });
+    memQueue.forEach(function (j) { jobs.push({ j: j, sending: false }); });
+    jobs.sort(function (a, b) { return a.j.seq - b.j.seq; });
+    if (writeBusy && !jobs.some(function (x) { return x.sending; }) && jobs.length) {
+      var firstMem = jobs.filter(function (x) { return memQueue.indexOf(x.j) !== -1; })[0];
+      if (firstMem) firstMem.sending = true;
+    }
+    var now = Date.now();
+    var list = jobs.length
+      ? '<div class="sync-list">' + jobs.map(function (x) {
+          var j = x.j, d = describeWrite(j.payload), status, cls = "";
+          if (x.sending) { status = "Sending now…"; cls = "is-sending"; }
+          else if (j.lastError) {
+            var wait = Math.max(0, Math.round(((j.nextTry || 0) - now) / 1000));
+            status = "Didn’t send: " + friendlyErr(j.lastError) + (wait ? " Trying again in " + wait + "s." : " Trying again.");
+            cls = "is-failed";
+          } else status = "Waiting to send";
+          return '<div class="sync-item ' + cls + '">' +
+            '<div class="sync-item-top"><span class="sync-item-what">' + esc(d.what) + '</span>' +
+              (j.queuedAt ? '<span class="sync-item-time mono">' + esc(clockOf(j.queuedAt)) + '</span>' : '') + '</div>' +
+            (d.who ? '<div class="sync-item-who">' + esc(d.who) + '</div>' : '') +
+            '<div class="sync-item-status">' + esc(status) + '</div>' +
+          '</div>';
+        }).join("") + '</div>'
+      : '<div class="sync-empty">&#10003; No changes waiting — everything made on this phone is in the Sheet.</div>';
+    return '<div class="modal sync-modal" role="dialog" aria-modal="true" aria-label="Connection details">' +
+        '<div class="sync-head sync-tone-' + tone + '"><span class="sync-dot" aria-hidden="true"></span>' + esc(head) + '</div>' +
+        '<div class="sync-explain">' + esc(explain) + '</div>' +
+        '<div class="sync-facts">' +
+          '<div><span>Internet on this device</span><b>' + (online ? "Yes" : "No") + '</b></div>' +
+          '<div><span>Sheet last answered</span><b>' + esc(syncAgoText(lastSheetContact)) + '</b></div>' +
+          '<div><span>Changes waiting to send</span><b>' + pendingWrites + '</b></div>' +
+        '</div>' +
+        (jobs.length ? '<div class="sync-list-title">Not sent yet</div>' : '') + list +
+        '<div class="modal-actions">' +
+          (jobs.length && BACKEND_URL
+            ? '<button class="btn" data-action="syncRetryNow" type="button">Try sending now</button>' +
+              '<button class="btn btn-primary" data-action="closeSyncPanel" type="button">Close</button>'
+            : '<button class="btn btn-primary" data-action="closeSyncPanel" type="button" style="grid-column:1 / -1">Close</button>') +
+        '</div>' +
+      '</div>';
+  }
+  function refreshSyncPanel() {
+    if (!syncPanelOpen) return;
+    var host = document.getElementById("syncPanel");
+    if (!host) {
+      var shell = document.querySelector(".app-shell") || document.body;
+      host = document.createElement("div");
+      host.id = "syncPanel";
+      host.className = "modal-backdrop sync-backdrop";
+      host.setAttribute("data-action", "syncBackdrop");
+      shell.appendChild(host);
+    }
+    var scroller = host.querySelector(".sync-list");
+    var st = scroller ? scroller.scrollTop : 0;
+    host.innerHTML = syncPanelHtml();
+    var sc2 = host.querySelector(".sync-list");
+    if (sc2) sc2.scrollTop = st;
+  }
+  function openSyncPanel() {
+    syncPanelOpen = true;
+    refreshSyncPanel();
+    if (!syncPanelTimer) syncPanelTimer = setInterval(refreshSyncPanel, 1000);
+  }
+  function closeSyncPanel() {
+    syncPanelOpen = false;
+    if (syncPanelTimer) { clearInterval(syncPanelTimer); syncPanelTimer = null; }
+    var host = document.getElementById("syncPanel");
+    if (host) host.remove();
+  }
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && syncPanelOpen) closeSyncPanel();
+    if ((e.key === "Enter" || e.key === " ") && e.target && e.target.id === "syncBox") { e.preventDefault(); openSyncPanel(); }
+  });
+
   loadDurableQueue();
   recountPending();
 
@@ -5629,6 +5794,17 @@
     var t = e.target.closest("[data-action]");
     if (t) {
       var action = t.getAttribute("data-action");
+      if (action === "openSyncPanel") { openSyncPanel(); return; }
+      if (action === "closeSyncPanel") { closeSyncPanel(); return; }
+      if (action === "syncBackdrop") { if (e.target === t) closeSyncPanel(); return; }
+      if (action === "syncRetryNow") {
+        durableQueue.forEach(function (j) { j.nextTry = 0; });
+        saveDurableQueue();
+        if (typeof heartbeat === "function") heartbeat(true);
+        pumpWrites();
+        refreshSyncPanel();
+        return;
+      }
       if (action === "scan") scan(t.getAttribute("data-id"));
       else if (action === "dismissLost") dismissLostAlert(t.getAttribute("data-id"));
       else if (action === "toggleFilterPanel") keepPeopleScroll(function () { view.filterOpen = !view.filterOpen; });
