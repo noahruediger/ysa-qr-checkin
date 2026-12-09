@@ -46,7 +46,7 @@ function logAction_(body, out) {
     else if (a === 'resetPrinted') detail = (out.reset || 0) + ' reset';
     else if (a === 'resetCheckins' && out.counts) detail = out.counts.checkedIn + ' check-ins, ' + out.counts.pack + ' packs, ' + out.counts.shirt + ' shirts, ' + out.counts.pickedUp + ' pickups';
     var ids = a === 'markPrinted' || a === 'resetCheckins' ? '' : String(body.id || (r && r.id) || '');
-    logSheet_().appendRow([
+    appendRecord_(logSheet_(), [
       nowStamp_(),
       String(body.by || '').slice(0, 60),
       String(body.deviceId || '').slice(0, 40),

@@ -6,14 +6,24 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-function makeSheet(name, rows) {
+function makeSheet(name, rows, lockState) {
   let data = (rows || []).map(r => r.slice());
   const formats = {};
+  const locks = lockState || { held: false };
   function width() { return data.reduce((m, r) => Math.max(m, r.length), 0); }
   function ensure(r, c) {
     while (data.length < r) data.push([]);
     for (let i = 0; i < data.length; i++) while (data[i].length < c) data[i].push('');
   }
+  function note(kind, cells) {
+    const n = cells || 0;
+    if (kind === 'read') {
+      sheet._cellsRead = (sheet._cellsRead || 0) + n;
+      if (locks.held) sheet._lockedCells = (sheet._lockedCells || 0) + n;
+    }
+    if (locks.trace) locks.trace.push({ kind: kind, cells: n, locked: !!locks.held, sheet: name });
+  }
+  function noteRead(cells) { note('read', cells); }
   const sheet = {
     _data: () => data,
     getName: () => name,
@@ -22,7 +32,7 @@ function makeSheet(name, rows) {
     getRange: (row, col, nr, nc) => {
       nr = nr || 1; nc = nc || 1;
       const rng = {
-        getValues: () => { ensure(row + nr - 1, col + nc - 1); return data.slice(row - 1, row - 1 + nr).map(r => r.slice(col - 1, col - 1 + nc)); },
+        getValues: () => { noteRead(nr * nc); ensure(row + nr - 1, col + nc - 1); return data.slice(row - 1, row - 1 + nr).map(r => r.slice(col - 1, col - 1 + nc)); },
         getDisplayValues: () => rng.getValues().map(r => r.map(v => v instanceof Date ? v.toISOString() : String(v))),
         getValue: () => rng.getValues()[0][0],
         setValues: (vals) => {
@@ -30,10 +40,11 @@ function makeSheet(name, rows) {
           ensure(row + nr - 1, col + nc - 1);
           vals.forEach((r, i) => r.forEach((v, j) => { data[row - 1 + i][col - 1 + j] = v; }));
           sheet._writes = (sheet._writes || 0) + 1;
+          note('write', nr * nc);
           return rng;
         },
-        setValue: (v) => { ensure(row, col); data[row - 1][col - 1] = v; sheet._writes = (sheet._writes || 0) + 1; return rng; },
-        setNumberFormat: (f) => { formats[row + ':' + col] = f; return rng; },
+        setValue: (v) => { ensure(row, col); data[row - 1][col - 1] = v; sheet._writes = (sheet._writes || 0) + 1; note('write', 1); return rng; },
+        setNumberFormat: (f) => { formats[row + ':' + col] = f; note('format', nr * nc); return rng; },
         setFontWeight: () => rng,
         setFormula: (f) => { ensure(row, col); data[row - 1][col - 1] = f; return rng; },
         setFormulas: (fs2) => rng.setValues(fs2),
@@ -42,20 +53,22 @@ function makeSheet(name, rows) {
       };
       return rng;
     },
-    appendRow: (r) => { const n = sheet.getLastRow(); ensure(n + 1, r.length); data[n] = r.slice(); while (data[n].length < width()) data[n].push(''); sheet._writes = (sheet._writes || 0) + 1; },
+    appendRow: (r) => { const n = sheet.getLastRow(); ensure(n + 1, r.length); data[n] = r.slice(); while (data[n].length < width()) data[n].push(''); sheet._writes = (sheet._writes || 0) + 1; note('append', r.length); },
     setFrozenRows: () => {}, setColumnWidth: () => {}, clear: () => { data = []; },
     getMaxRows: () => Math.max(1000, data.length), getMaxColumns: () => Math.max(26, width())
   };
   return sheet;
 }
 
-function makeSpreadsheet(tabs) {
+function makeSpreadsheet(tabs, lockState) {
+  const locks = lockState || { held: false };
   const sheets = {};
-  Object.keys(tabs || {}).forEach(k => { sheets[k] = makeSheet(k, tabs[k]); });
+  Object.keys(tabs || {}).forEach(k => { sheets[k] = makeSheet(k, tabs[k], locks); });
   return {
     _sheets: sheets,
+    _lockState: locks,
     getSheetByName: (n) => sheets[n] || null,
-    insertSheet: (n) => { sheets[n] = makeSheet(n, []); return sheets[n]; },
+    insertSheet: (n) => { sheets[n] = makeSheet(n, [], locks); return sheets[n]; },
     getSheets: () => Object.values(sheets),
     getSpreadsheetTimeZone: () => 'Australia/Brisbane'
   };
@@ -75,8 +88,10 @@ function formatDate(d, tz, fmt) {
     .replace('HH:mm', pad(x.getUTCHours()) + ':' + pad(x.getUTCMinutes()));
 }
 
-function load(tabs, extraSpreadsheets) {
-  const ss = makeSpreadsheet(tabs);
+function load(tabs, extraSpreadsheets, opts) {
+  opts = opts || {};
+  const lockState = { held: false, trace: opts.trace || null };
+  const ss = makeSpreadsheet(tabs, lockState);
   const others = extraSpreadsheets || {};
   const props = {};
   const cache = {};
@@ -87,11 +102,20 @@ function load(tabs, extraSpreadsheets) {
       openById: (id) => { if (!others[id]) throw new Error('No spreadsheet ' + id); return others[id]; }
     },
     PropertiesService: { getScriptProperties: () => ({
-      getProperty: k => (k in props ? props[k] : null), setProperty: (k, v) => { props[k] = String(v); },
+      getProperty: k => { if (lockState.trace) lockState.trace.push({ kind: 'prop', cells: 1, locked: !!lockState.held, sheet: '' }); return (k in props ? props[k] : null); },
+      setProperty: (k, v) => { if (lockState.trace) lockState.trace.push({ kind: 'prop', cells: 1, locked: !!lockState.held, sheet: '' }); props[k] = String(v); },
       deleteProperty: k => { delete props[k]; }, getProperties: () => Object.assign({}, props)
     }) },
-    CacheService: { getScriptCache: () => ({ get: k => (k in cache ? cache[k] : null), put: (k, v) => { cache[k] = v; }, remove: k => { delete cache[k]; } }) },
-    LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock: () => {}, releaseLock: () => {} }) },
+    CacheService: { getScriptCache: () => ({
+      get: k => { if (lockState.trace) lockState.trace.push({ kind: 'cache', cells: 1, locked: !!lockState.held, sheet: '' }); return (k in cache ? cache[k] : null); },
+      put: (k, v) => { if (lockState.trace) lockState.trace.push({ kind: 'cache', cells: 1, locked: !!lockState.held, sheet: '' }); cache[k] = v; },
+      remove: k => { delete cache[k]; }
+    }) },
+    LockService: { getScriptLock: () => ({
+      tryLock: () => { lockState.held = true; return true; },
+      waitLock: () => { lockState.held = true; },
+      releaseLock: () => { lockState.held = false; }
+    }) },
     Session: { getScriptTimeZone: () => 'Australia/Brisbane' },
     Utilities: {
       formatDate,
@@ -104,7 +128,7 @@ function load(tabs, extraSpreadsheets) {
     ScriptApp: { getProjectTriggers: () => [], newTrigger: () => ({ timeBased: () => ({ everyMinutes: () => ({ create: () => ({}) }) }) }), deleteTrigger: () => {} }
   };
   vm.createContext(ctx);
-  const dir = path.join(__dirname, '..', 'apps-script');
+  const dir = opts.scriptDir || path.join(__dirname, '..', 'apps-script');
   fs.readdirSync(dir).filter(f => f.endsWith('.gs')).sort().forEach(f => {
     vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f });
   });

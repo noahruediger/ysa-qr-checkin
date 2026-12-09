@@ -45,8 +45,10 @@ function staffSheet_() {
     var statusIdx = missing.indexOf('Status');
     if (statusIdx !== -1 && sh.getLastRow() >= 2) {
       var n = sh.getLastRow() - 1;
+      var existing = sh.getRange(2, 1, n, Math.max(1, lastCol)).getValues();
       var fill = [];
-      for (var i = 0; i < n; i++) fill.push(['Approved']);
+      // Blank rows (cleared test phones) stay blank. Only people already on the list keep access.
+      for (var i = 0; i < n; i++) fill.push([rowBlank_(existing[i]) ? '' : 'Approved']);
       sh.getRange(2, startCol + statusIdx, n, 1).setValues(fill);
     }
     clearStaffCache_();
@@ -72,6 +74,7 @@ function staffAccessMap_() {
   if (lastRow >= 2) {
     var vals = sh.getRange(2, 1, lastRow - 1, sh.getLastColumn()).getValues();
     vals.forEach(function (row, i) {
+      if (rowBlank_(row)) return;
       var id = String(row[map['Device ID'] - 1] || '').trim();
       if (!id) return;
       out[id] = {
@@ -163,7 +166,7 @@ function listStaff_() {
     var agoSec = active instanceof Date ? Math.max(0, Math.round((now - active.getTime()) / 1000)) : null;
     return { name: g('Name'), role: g('Role'), device: g('Device'), firstConnected: g('First Connected'), lastSeen: g('Last Seen'), deviceId: g('Device ID'), agoSec: agoSec,
       status: g('Status') || 'Pending', approvedBy: g('Approved By'), approvedAt: g('Approved At') };
-  }).filter(function (s) { return s.name || s.deviceId; });
+  }).filter(function (s) { return String(s.name || '').trim() || String(s.deviceId || '').trim(); });
   return { ok: true, staff: staff, approvals: approvalsOn_() };
 }
 
@@ -214,7 +217,7 @@ function registerStaff_(body) {
   } else {
     set('Status', 'Pending');
   }
-  sh.appendRow(row);
+  appendRecord_(sh, row);
   clearStaffCache_();
   return staffReply_(deviceId);
 }

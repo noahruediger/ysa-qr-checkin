@@ -14,19 +14,21 @@ var WALKIN_ID_RE = /^YSA-A\d{4}$/;
 var WALKIN_PHOTO_FOLDER = 'YSA Walk-in Photos';
 var WALKIN_COLUMNS = ['Walk-in', 'Registered At'];
 
-function registerWalkin_(body, reg) {
+function registerWalkin_(body) {
   var id = String(body.id || '').trim().toUpperCase();
   var name = String(body.name || '').replace(/\s+/g, ' ').trim();
   var ward = String(body.ward || '').replace(/\s+/g, ' ').trim();
   if (!WALKIN_ID_RE.test(id)) return { ok: false, error: 'Not a walk-in card code: ' + id };
   if (!name) return { ok: false, error: 'Name is required' };
 
-  var sh = reg.sheet;
+  var sh = getSheet_(SHEET_REGISTRANTS);
 
   // Already linked? The same name means the phone is re-sending after a dropped connection — that's fine.
-  var existingRow = findRowByQrId_(reg, id);
+  // Look up by the QR ID column only — don't read every column of every person first.
+  var map0 = headerMap_(sh);
+  var existingRow = locateQrRow_(sh, map0, id);
   if (existingRow !== -1) {
-    var existing = rowToRegistrant_(sh.getRange(existingRow, 1, 1, sh.getLastColumn()).getValues()[0], reg.map);
+    var existing = rowToRegistrant_(sh.getRange(existingRow, 1, 1, sh.getLastColumn()).getValues()[0], map0);
     var sameName = String(existing.name).replace(/\s+/g, ' ').trim().toLowerCase() === name.toLowerCase();
     if (sameName) { existing.walkin = true; return { ok: true, registrant: existing }; }
     return { ok: false, error: 'taken', name: String(existing.name).trim() };

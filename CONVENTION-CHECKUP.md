@@ -1,52 +1,46 @@
 # Convention checkup
 
-Things that can't be done from code. Work through them before the convention, roughly in this order.
-(Made overnight on 12–13 Nov alongside PR #2. The README explains each feature in more detail.)
+The app is already aimed at the master Google Sheet (**Brisbane YSA Convention 2026-27 – MASTER LIST**, linked from Settings → Open master sheet). Registrants is the live list (about 1,063 people, 67 columns). Other tabs: Data Dashboard, Log, Problems, Staff.
 
-## 1. Merge the overnight work
-- [ ] Read the PR #2 summary, then merge `overnight-fixes` into `main`. GitHub Pages updates the live app in a minute or two.
-- [ ] On each phone, open https://noahruediger.github.io/ysa-qr-checkin/ once with internet. That installs the offline copy (Settings → Install on this phone shows "Offline copy ready").
+GitHub Pages serves the phone app from `main`. The Apps Script web app is a separate deployment: pasting new `.gs` files does nothing for phones until you deploy a new version. Do the script deploy before you rely on a backend change (shirt / college / room on the write response, faster check-in saves, blank Staff/Log/Problems rows).
 
-## 2. Update the Apps Script (test Sheet first, then the real check-in Sheet)
-- [ ] Extensions → Apps Script: replace `Code.gs`, `Walkin.gs`, `Problems.gs`, `Staff.gs` with the new versions from `apps-script/`.
-- [ ] Add 4 new script files with these exact names and paste them in: `Live`, `Log`, `Import`, `Admin`.
-- [ ] Project Settings → time zone **Australia/Brisbane**.
-- [ ] Deploy → Manage deployments → Edit → **New version** (the /exec URL stays the same).
-- [ ] Run `fixStampColumns` once (turns old number timestamps into readable text).
-- [ ] The test Sheet's Dashboard tab is already fixed (done overnight). On the real check-in Sheet, run `buildDashboard` once.
-- [ ] Optional but recommended: Script Properties → add `ACCESS_CODE`, then enter it on each phone (Settings → Access code → Connect), or reshare the setup QR, which now includes the code.
+## Do not do these
 
-## 3. Real registration data
-- [ ] Make a new Google Sheet you own for check-in (e.g. "YSA Check-In LIVE"), with the Apps Script set up as in step 2 and deployed as a web app.
-- [ ] Script Properties: `SOURCE_SHEET_ID` = `17tJUBu32rcJZ9RcO72lDTrxGozCN7kWTpXx2tR6sT-k` (the form responses sheet; you only have view access, which is enough).
-- [ ] Run `syncFromForm` once, then `installSyncTrigger` once (re-imports every 5 minutes).
-- [ ] Spot-check 5–10 people on the Registrants tab: QR ID, name, ward/stake, dietary, allergy, pickup time, photo link.
-- [ ] Fill in the **Team** column (the form doesn't ask for it).
-- [ ] Photos: the real photos are in the admin account's Drive. Make sure your account can at least view that upload folder, run `testDriveAccess` once, then open a few people in the app to check their photos show. Some are iPhone HEIC files: the app shows Drive's JPEG version of those.
-- [ ] Ask the responses sheet's owner (brisysaconadmin@gmail.com) to set its time zone to Brisbane and locale to Australia (it's Port Moresby / US now, so dates like 16/04/2006 can be misread).
-- [ ] Point every phone at the new Sheet's /exec URL (Settings → Share QR code from your phone makes this quick).
+- Do not run `syncFromForm` or `installSyncTrigger`. They match people by email, and families share emails, so they would merge the wrong rows on the master.
+- Do not run `buildDashboard`. It writes a tab named Dashboard. The master's counts are on Data Dashboard.
+- Do not run `seedStockPhotos` on the master.
+- Do not hide off-site or waitlist people. Everyone gets a lanyard and stays in the app.
+- Do not point a load test or practice script at the master or at its /exec URL. `node .overnight/load-test.js` stays on this computer and uses a fake sheet.
 
-## 4. Decisions only you can make
-- [x] Activity booking: not needed, so it has been removed from the app and the script. The test Sheet's `Activities` tab and `Activity Bookings` column are no longer used and can be deleted.
-- [ ] Who is **Admin** (only Admin phones can Reset printing once an Admin exists).
-- [ ] Whether lanyards should print the new **ALLERGY** badge (Print → layout options → Allergy pill; off by default).
+## 1. Deploy the latest Apps Script
 
-## 4b. Approvals
-- [ ] After deploying the update with approvals, check everyone who should have access is on the Staff tab as **Approved** (people already there are kept). Remove any old test phones you don't want.
-- [ ] Decide who besides you is **Admin** (they can approve new phones). Set their role in Settings → People with access.
+- [ ] Extensions → Apps Script on the **master** sheet. Replace `Code.gs`, `Walkin.gs`, `Problems.gs`, `Staff.gs`, `Live.gs`, `Log.gs`, `Import.gs` and `Admin.gs` with the copies in `apps-script/`. Save. Leave Import installed but do not run it.
+- [ ] Project Settings → time zone **Australia/Brisbane**. Same for the spreadsheet (File → Settings).
+- [ ] Deploy → Manage deployments → Edit (the existing web app) → **New version** → Deploy. The /exec URL stays the same. Phones that already have that URL keep working.
+- [ ] Confirm Script Properties do **not** have a trigger calling `syncFromForm`. If `installSyncTrigger` was ever run, run `removeSyncTrigger` once.
 
-## 5. Test with real phones (30 minutes, worth it)
-- [ ] One iPhone + one Android: scan codes and listen for the different sounds (Settings → Scan sounds → Test). iPhone: silent switch off; it beeps but can't vibrate.
-- [ ] Scan someone twice: the second scan should say "Already checked in at … by …".
-- [ ] Phone A: mark someone lost. Phone B should show the red LOST banner within ~10 seconds.
-- [ ] People tab: type a phone number like `0412 345 678` or an email and check the person comes up.
-- [ ] Airplane mode on, close and reopen the app: it should open with the saved list and say Offline. Tick something, turn airplane mode off, and check it reaches the Sheet.
-- [ ] Laptop: open the app full-screen and check the sidebar, the dashboard team bars and the Print tab preview.
-- [ ] Print one real sheet of lanyards and measure a card (should be 82 × 130 mm). Compare it to the on-screen preview.
-- [ ] Check the new `Log` tab fills in as people use the app.
-- [ ] On a phone that has never used the app: sign up, check it says "Waiting for approval", approve it from your phone, and check it opens by itself.
-- [ ] Laptop: People → Filters, try a few (e.g. Not yet + Team Blue) and check the count makes sense.
+## 2. Deploy the phone app
 
-## Notes from the overnight run
-- Everything was tested on a copy of the backend running in node (`.overnight/test-backend.js`) and in headless Chrome against it (`.overnight/smoke.py`, `.overnight/offline-test.py`), not on real phones or the live Google deployment.
-- The `.overnight/` folder only holds the work plan and test tools. It can be deleted after merging if you like.
+- [ ] Merge the app change to `main`. GitHub Pages updates https://noahruediger.github.io/ysa-qr-checkin/ a minute or two later.
+- [ ] On each phone, open that address once with internet so the offline copy refreshes (Settings → Install on this phone shows "Offline copy ready").
+
+## 3. Admin and reset
+
+- [ ] Settings → People with access: the real staff are Approved, and at least one Admin remains. Blank rows on the Staff tab (cleared test phones) are ignored.
+- [ ] After any practice session, an Admin phone uses **Settings → Reset check-ins, packs, shirts & pickups**. That clears check-in, pack, shirt and airport pickup for everyone, including times and staff names. Lost flags and printed lanyards stay. A non-Admin phone cannot do it.
+- [ ] **Print → Reset printing** (Admin only) marks everyone except walk-ins as not printed, when you need to print the batch again.
+
+## 4. Spot-check the master
+
+- [ ] Open one on-site person: college, room, shirt size, shirt colour and shirt paid show on the person page. Blank shows as —, `??` shows as Unknown, unpaid shows as Not paid.
+- [ ] Open one off-site person and one waitlist person: they are still in the app, with a blank room.
+- [ ] A cancelled / refunded / no-ticket row does not appear in search.
+- [ ] Photos still load for a few people (Drive access). Phone numbers still show, with tap to call.
+
+## 5. Test with real phones (worth it)
+
+- [ ] Two phones tick pack and shirt on two different people at the same time. Both land on the sheet. The top-right sync box counts down, then says Synced.
+- [ ] Scan someone twice: "Already checked in at … by …".
+- [ ] Phone A marks someone lost. Phone B shows the red LOST banner within about 10 seconds.
+- [ ] Airplane mode: the app still opens, a tick stays on the phone, and it reaches the sheet when the signal is back.
+- [ ] A brand-new phone says Waiting for approval until an Admin approves it.

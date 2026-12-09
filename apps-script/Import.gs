@@ -19,6 +19,11 @@
  *   3. Run installSyncTrigger once: it re-runs syncFromForm every 5 minutes, so late
  *      registrations show up on everyone's phone without anyone touching the Sheet.
  *   Your Google account only needs VIEW access to the responses sheet.
+ *
+ * DO NOT run syncFromForm or installSyncTrigger on the master convention sheet
+ * (Brisbane YSA Convention 2026-27 – MASTER LIST). That sheet is the live
+ * Registrants tab the app already uses. syncFromForm matches people by email,
+ * and families share emails, so it would merge the wrong rows. Leave it off.
  */
 
 var DEFAULT_SOURCE_TAB = 'DO NOT EDIT!!! LIVE DATA';
