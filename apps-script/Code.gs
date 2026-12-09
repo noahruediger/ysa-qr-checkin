@@ -89,6 +89,18 @@ function readRegistrants_() {
   return { sheet: sh, map: map, rows: values, firstDataRow: 2 };
 }
 
+// People whose Ticket column says Cancelled/Refunded or No ticket stay on the Sheet (so the
+// committee can still see them) but are left out of the app: no list, no search, no lanyard.
+// A Sheet without a Ticket column shows everyone, as before.
+var HIDDEN_TICKET_RE = /^\s*(cancel|refund|no\s*ticket)/i;
+function isHiddenRow_(row, map) {
+  if (!map['Ticket']) return false;
+  return HIDDEN_TICKET_RE.test(String(row[map['Ticket'] - 1] == null ? '' : row[map['Ticket'] - 1]));
+}
+function visibleRows_(reg) {
+  return reg.rows.filter(function (row) { return !isHiddenRow_(row, reg.map); });
+}
+
 function col_(map, name) {
   var idx = map[name];
   if (!idx) throw new Error('Missing expected column: ' + name);
@@ -248,18 +260,19 @@ function doGet(e) {
     if (blocked) return jsonOut_({ ok: false, error: blocked });
     if (action === 'list') {
       var reg = readRegistrants_();
+      var shown = visibleRows_(reg);   // cancelled/refunded and no-ticket people stay out of the app
       // Optional paging (offset / limit) so the app can show a "340 of 1,000 loaded" count on first load.
       // Without them, everyone comes back in one go (used by the quiet background refresh).
       if (e.parameter.limit) {
         var offset = Math.max(0, parseInt(e.parameter.offset, 10) || 0);
         var limit = Math.max(1, Math.min(1000, parseInt(e.parameter.limit, 10) || 100));
-        var pageRows = reg.rows.slice(offset, offset + limit);
-        var page = { ok: true, total: reg.rows.length, offset: offset, registrants: pageRows.map(function (row) { return rowToRegistrant_(row, reg.map); }) };
+        var pageRows = shown.slice(offset, offset + limit);
+        var page = { ok: true, total: shown.length, offset: offset, registrants: pageRows.map(function (row) { return rowToRegistrant_(row, reg.map); }) };
         if (offset === 0) { page.walkinPrintedTo = getWalkinPrintedTo_(); page.rev = getRevNumber_(); }
         return jsonOut_(page);
       }
       var rev = getRevNumber_();   // read before the rows, so a change made meanwhile still shows as new
-      var registrants = reg.rows.map(function (row) { return rowToRegistrant_(row, reg.map); });
+      var registrants = shown.map(function (row) { return rowToRegistrant_(row, reg.map); });
       syncLostFromRegistrants_(registrants);   // Live.gs
       return jsonOut_({ ok: true, rev: rev, registrants: registrants, walkinPrintedTo: getWalkinPrintedTo_() });
     }
@@ -524,6 +537,7 @@ function searchPeople_(q) {
   var out = [];
   for (var i = 0; i < reg.rows.length && out.length < 20; i++) {
     var row = reg.rows[i];
+    if (isHiddenRow_(row, map)) continue;
     var hit = '';
     if (byPhone) {
       ['Phone', 'Emergency Contact Mobile'].forEach(function (h) {
