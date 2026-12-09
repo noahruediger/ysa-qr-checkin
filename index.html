@@ -3879,6 +3879,7 @@
     if (!yes || !c) { render(); return; }
     if (c.kind === "deletePreset") { deletePreset(c.scope); return; }
     if (c.kind === "resetPrinted") { resetPrinted(); return; }
+    if (c.kind === "resetCheckins") { resetCheckins(); return; }
     if (c.kind === "task") { answerTask(c); return; }
     if (c.kind === "lost") { setLost(c.id, true); return; }
     var r = byId(state.registrants, c.id);
@@ -4729,6 +4730,49 @@
   }
 
   // Print tab "Reset printing": everyone back to not printed (walk-ins keep their blank card).
+  // Settings → "Reset check-in data" (Admin): everyone back to not checked in, no pack or
+  // shirt given, no airport pickup. Lost flags and printing aren't touched.
+  function resetCheckins() {
+    var applyLocal = function () {
+      state.registrants.forEach(function (r) {
+        r.checkedIn = false; r.checkedInAt = null; r.checkedInBy = null;
+        r.packGiven = false; r.packGivenAt = null; r.packGivenBy = null;
+        r.shirtGiven = false; r.shirtGivenAt = null; r.shirtGivenBy = null;
+        r.pickedUp = false; r.pickedUpAt = null; r.pickedUpBy = null;
+      });
+      localTasks = {}; saveLocalTasks();
+      localPicked = {}; saveLocalPicked();
+    };
+    var summary = function (n) {
+      return "Reset done \u2014 " + n.checkedIn + " check-in" + (n.checkedIn === 1 ? "" : "s") + ", " + n.pack + " pack" + (n.pack === 1 ? "" : "s") + ", " +
+        n.shirt + " shirt" + (n.shirt === 1 ? "" : "s") + " and " + n.pickedUp + " airport pickup" + (n.pickedUp === 1 ? "" : "s") + " cleared.";
+    };
+    var before = {
+      checkedIn: state.registrants.filter(function (r) { return r.checkedIn; }).length,
+      pack: state.registrants.filter(function (r) { return r.packGiven; }).length,
+      shirt: state.registrants.filter(function (r) { return r.shirtGiven; }).length,
+      pickedUp: state.registrants.filter(function (r) { return r.pickedUp; }).length
+    };
+    if (!BACKEND_URL) { applyLocal(); view.resetNote = summary(before); render(); return; }
+    view.resetNote = "Resetting\u2026";
+    render();
+    apiPost({ action: "resetCheckins" }).then(function (res) {
+      if (res && res.ok) {
+        applyLocal();
+        view.resetNote = summary(res.counts || before);
+        if (typeof quietRefresh === "function") quietRefresh().catch(function () {});
+      } else if (res && res.error === "admin only") {
+        view.resetNote = "Only an Admin phone can do this. Nothing was changed.";
+      } else {
+        view.resetNote = "Couldn\u2019t reset (" + friendlyErr(res && res.error) + ") Nothing was changed.";
+      }
+      render();
+    }).catch(function (err) {
+      view.resetNote = "Couldn\u2019t reach the Sheet (" + err + "). Nothing was changed.";
+      render();
+    });
+  }
+
   function resetPrinted() {
     var targets = state.registrants.filter(function (r) { return !r.walkin; });
     var wasPrinted = targets.filter(function (r) { return r.qrPrinted; }).length;
@@ -5409,6 +5453,13 @@
           '<div class="screen-sub" style="margin:0">Opens the convention master Google Sheet (you need edit access to it).</div>' +
           '<a class="btn btn-yes btn-block" href="' + esc(MASTER_SHEET_URL) + '" target="_blank" rel="noopener noreferrer" style="text-align:center;text-decoration:none">Open master sheet</a>' +
           '<button class="btn btn-block" data-action="copyMasterLink" type="button">Copy link</button>' +
+        '</div>' +
+        '<div class="card" style="display:flex;flex-direction:column;gap:10px;border-color:var(--critical)">' +
+          '<div style="font-size:13.5px;font-weight:600">Reset check-in data</div>' +
+          '<div class="screen-sub" style="margin:0">Clears every check-in, pack given, shirt given and airport pickup, for everyone. Use it after a practice run. Lost flags and printed lanyards stay as they are.' +
+            (BACKEND_URL && !isAdminHere() ? ' <strong>Only an Admin phone can do this.</strong>' : '') + '</div>' +
+          (view.resetNote ? '<div class="toast">' + esc(view.resetNote) + '</div>' : '') +
+          '<button class="btn btn-danger btn-block" data-action="askResetCheckins" type="button"' + (BACKEND_URL && !isAdminHere() ? ' disabled' : '') + '>Reset check-ins, packs, shirts &amp; pickups</button>' +
         '</div>';
       var shareQrBox = document.getElementById("shareQrBox");
       if (shareQrBox) shareQrBox.appendChild(makeQrCanvas(view.shareStep === 1 ? APP_SITE_URL : setupLink(), 320));
@@ -5807,6 +5858,36 @@
       shell.appendChild(m);
       return;
     }
+    if (c.kind === "resetCheckins") {
+      var nIn = state.registrants.filter(function (x) { return x.checkedIn; }).length;
+      var nPack = state.registrants.filter(function (x) { return x.packGiven; }).length;
+      var nShirt = state.registrants.filter(function (x) { return x.shirtGiven; }).length;
+      var nPick = state.registrants.filter(function (x) { return x.pickedUp; }).length;
+      m.innerHTML =
+        '<div class="modal" role="dialog" aria-modal="true" aria-label="Reset check-in data">' +
+          '<h3 class="modal-title">Reset check-in data?</h3>' +
+          '<div class="modal-sub" style="font-size:14px;color:var(--ink);text-align:left">This clears, for <strong>everyone</strong>' + (BACKEND_URL ? ' (in the Sheet too)' : '') + ':' +
+            '<br>&bull; ' + nIn + ' check-in' + (nIn === 1 ? '' : 's') +
+            '<br>&bull; ' + nPack + ' check-in pack' + (nPack === 1 ? '' : 's') + ' given' +
+            '<br>&bull; ' + nShirt + ' shirt' + (nShirt === 1 ? '' : 's') + ' given' +
+            '<br>&bull; ' + nPick + ' airport pickup' + (nPick === 1 ? '' : 's') +
+          '</div>' +
+          '<div class="modal-sub">Times and staff names go too. Lost flags and printed lanyards aren\u2019t changed. This can\u2019t be undone.</div>' +
+          '<label class="modal-sub" for="resetConfirmInput" style="color:var(--ink)">Type <strong>RESET</strong> to confirm</label>' +
+          '<input class="text-input" id="resetConfirmInput" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" style="font-size:16px;text-align:center" value="' + esc(c.typed || '') + '">' +
+          '<div class="modal-actions">' +
+            '<button class="btn" data-action="confirmNo" type="button">Cancel</button>' +
+            '<button class="btn btn-danger" id="resetConfirmBtn" data-action="confirmYes" type="button"' + (String(c.typed || '').trim().toUpperCase() === 'RESET' ? '' : ' disabled') + '>Reset</button>' +
+          '</div>' +
+        '</div>';
+      shell.appendChild(m);
+      var rin = document.getElementById("resetConfirmInput"), rbtn = document.getElementById("resetConfirmBtn");
+      if (rin && rbtn) {
+        rin.addEventListener("input", function () { c.typed = rin.value; rbtn.disabled = rin.value.trim().toUpperCase() !== "RESET"; });
+        setTimeout(function () { rin.focus(); var v = rin.value; rin.setSelectionRange(v.length, v.length); }, 50);
+      }
+      return;
+    }
     if (c.kind === "resetPrinted") {
       var printedNow = state.registrants.filter(function (x) { return x.qrPrinted && !x.walkin; }).length;
       m.innerHTML =
@@ -5961,6 +6042,7 @@
       else if (action === "viewPhoto") { view.photoView = t.getAttribute("data-id"); render(); }
       else if (action === "closePhoto") { view.photoView = null; render(); }
       else if (action === "askResetPrinted") { view.confirm = { kind: "resetPrinted" }; render(); }
+      else if (action === "askResetCheckins") { view.resetNote = ""; view.confirm = { kind: "resetCheckins" }; render(); }
       else if (action === "printBlankCards") printBlankCards();
       else if (action === "walkinsTab") { view.walkinsTab = t.getAttribute("data-tab"); view.walkinToast = ""; render(); }
       else if (action === "openSetupCamera") openCamera("setup");

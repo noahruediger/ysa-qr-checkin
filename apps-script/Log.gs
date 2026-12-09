@@ -31,7 +31,7 @@ function logSheet_() {
 var LOG_LABELS = {
   checkin: 'Checked in', uncheckin: 'Check-in undone', setLost: 'Lost flag', toggleLost: 'Lost flag',
   markPrinted: 'Lanyards printed', markPickedUp: 'Airport pickup',
-  markTask: 'Check-in list', resetPrinted: 'Reset printing', registerWalkin: 'Walk-in signed up'
+  markTask: 'Check-in list', resetPrinted: 'Reset printing', resetCheckins: 'Reset check-in data', registerWalkin: 'Walk-in signed up'
 };
 
 function logAction_(body, out) {
@@ -44,7 +44,8 @@ function logAction_(body, out) {
     else if (a === 'markPickedUp') detail = isTrue_(body.value) ? 'Picked up' : 'Pickup undone';
     else if (a === 'markPrinted') detail = (body.ids ? body.ids.length : 1) + ' card(s)';
     else if (a === 'resetPrinted') detail = (out.reset || 0) + ' reset';
-    var ids = a === 'markPrinted' ? '' : String(body.id || (r && r.id) || '');
+    else if (a === 'resetCheckins' && out.counts) detail = out.counts.checkedIn + ' check-ins, ' + out.counts.pack + ' packs, ' + out.counts.shirt + ' shirts, ' + out.counts.pickedUp + ' pickups';
+    var ids = a === 'markPrinted' || a === 'resetCheckins' ? '' : String(body.id || (r && r.id) || '');
     logSheet_().appendRow([
       nowStamp_(),
       String(body.by || '').slice(0, 60),
