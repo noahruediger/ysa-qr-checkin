@@ -86,7 +86,65 @@ function readRegistrants_() {
   if (lastRow < 2) return { sheet: sh, map: map, rows: [] };
   var lastCol = sh.getLastColumn();
   var values = sh.getRange(2, 1, lastRow - 1, lastCol).getValues();
+  ROOM_COUNTS_ = roomCounts_(values, map);
   return { sheet: sh, map: map, rows: values, firstDataRow: 2 };
+}
+
+// ---------- follow-ups (flags) ----------
+// Each person gets a list of "issues" for the app's Follow-ups page and person page:
+//  - the Flag / Flag Note the committee set on the Sheet (typed by what the note talks about)
+//  - live checks that clear themselves once fixed: on-site with no room, two people in one
+//    room, airport pickup with no time.
+var ROOM_COUNTS_ = null;   // "college|room" -> how many active people have it (set on each read)
+function roomKey_(row, map) {
+  var college = map['College'] ? String(row[map['College'] - 1] || '').trim().toLowerCase() : '';
+  var room = map['Room Number'] ? String(row[map['Room Number'] - 1] || '').trim().toLowerCase() : '';
+  return room ? college + '|' + room : '';
+}
+function roomCounts_(rows, map) {
+  var counts = {};
+  rows.forEach(function (row) {
+    if (isHiddenRow_(row, map)) return;
+    var k = roomKey_(row, map);
+    if (k) counts[k] = (counts[k] || 0) + 1;
+  });
+  return counts;
+}
+var FOLLOWUP_TYPES_ = [
+  ['Form not filled', /didn't fill out the form|never did the registration form/i],
+  ['Room', /room/i],
+  ['Airport pickup', /airport pickup|pickup time/i],
+  ['Duplicate / email', /email|duplicate|signed up twice|same name/i],
+  ['Temple', /temple/i],
+  ['Ticket', /eventbrite|ticket/i],
+  ['Shirt', /shirt/i],
+  ['Name check', /list has|matched/i],
+  ['Team', /team/i],
+  ['Gender', /gender/i]
+];
+function followUpType_(note) {
+  for (var i = 0; i < FOLLOWUP_TYPES_.length; i++) if (FOLLOWUP_TYPES_[i][1].test(note)) return FOLLOWUP_TYPES_[i][0];
+  return 'Other';
+}
+function followUps_(row, map) {
+  var issues = [];
+  var flagCell = map['Flag'] ? row[map['Flag'] - 1] : '';
+  var flagged = flagCell === true || /^(true|yes)$/i.test(String(flagCell).trim());
+  var note = map['Flag Note'] ? String(row[map['Flag Note'] - 1] || '').trim() : '';
+  if (flagged) issues.push({ type: followUpType_(note), note: note || 'Flagged on the Sheet (no note).', manual: true });
+  if (!isHiddenRow_(row, map)) {
+    var ticket = map['Ticket'] ? String(row[map['Ticket'] - 1] || '').trim().toLowerCase() : '';
+    var k = roomKey_(row, map);
+    if (ticket === 'on-site' && !k) issues.push({ type: 'Room', note: 'On-site ticket but no room yet.' });
+    if (k && ROOM_COUNTS_ && ROOM_COUNTS_[k] > 1) {
+      issues.push({ type: 'Room', note: 'Same room as someone else (' + String(row[map['College'] - 1] || '') + ' ' + String(row[map['Room Number'] - 1] || '') + ').' });
+    }
+    if (isYes_(map['Airport Pickup Needed'] ? row[map['Airport Pickup Needed'] - 1] : '') &&
+        !String(map['Pickup Time'] ? row[map['Pickup Time'] - 1] : '').trim()) {
+      issues.push({ type: 'Airport pickup', note: 'Airport pickup says Yes but no pickup time.' });
+    }
+  }
+  return { flagged: flagged, flagNote: note, issues: issues };
 }
 
 // People whose Ticket column says Cancelled/Refunded or No ticket stay on the Sheet (so the
@@ -119,6 +177,7 @@ function rowToRegistrant_(row, map) {
   var allergyDetail = realText_(g('Allergy Detail'));
   var allergyAnswer = realText_(g('Allergies'));
   var allergy = allergyDetail || (isYes_(allergyAnswer) ? 'Yes (see Details)' : (allergyAnswer && !/^y/i.test(allergyAnswer) ? allergyAnswer : '')) || null;
+  var fu = followUps_(row, map);
   return {
     id: String(row[col_(map, 'QR ID') - 1]).trim(),
     name: String((g('Preferred Name') || g('First Name')) + ' ' + g('Last Name')).trim(),
@@ -146,12 +205,24 @@ function rowToRegistrant_(row, map) {
     shirtGiven: map['Shirt Given'] ? yes(row[map['Shirt Given'] - 1]) : false,
     shirtGivenAt: map['Shirt Given At'] ? asAppTime_(row[map['Shirt Given At'] - 1]) : null,
     walkin: map['Walk-in'] ? yes(row[map['Walk-in'] - 1]) : false,
+    phone: phoneText_(g('Phone')),
+    flagged: fu.flagged,
+    flagNote: fu.flagNote || null,
+    issues: fu.issues,
     checkedInBy: opt('Checked In By'),
     lostBy: opt('Lost By'),
     packGivenBy: opt('Pack Given By'),
     shirtGivenBy: opt('Shirt Given By'),
     pickedUpBy: opt('Picked Up By')
   };
+}
+
+// Phone numbers as text. Sheets drops the leading 0 off numbers typed without one (412 345 678).
+function phoneText_(v) {
+  var s = String(v == null ? '' : v).trim();
+  if (!s) return null;
+  if (/^\d{9}$/.test(s) && /^[2-578]/.test(s)) s = '0' + s;
+  return s;
 }
 
 function findRowByQrId_(reg, id) {
