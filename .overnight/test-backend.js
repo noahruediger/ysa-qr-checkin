@@ -159,6 +159,17 @@ t('approvals: existing staff are kept, and REQUIRE_APPROVAL=false switches it of
   g._props.REQUIRE_APPROVAL = 'false'; g._cache.staffAccess && delete g._cache.staffAccess;
   assert.ok(g.get({ action: 'list', deviceId: 'NEW' }).ok);
 });
+t('cancelled/refunded and no-ticket people are hidden from list, paging and search', () => {
+  const fx = JSON.parse(JSON.stringify(fixture));
+  const rows = fx.Registrants; rows[0].push('Ticket');
+  for (let i = 1; i < rows.length; i++) rows[i].push(i === 1 ? 'Cancelled/Refunded' : i === 2 ? 'No ticket' : i === 3 ? 'On-site' : '');
+  const g = gas.load(fx);
+  const ids = g.get({ action: 'list' }).registrants.map(x => x.id);
+  assert.strictEqual(ids.length, 28); assert.ok(!ids.includes(rows[1][0]) && !ids.includes(rows[2][0]) && ids.includes(rows[3][0]));
+  const page = g.get({ action: 'list', offset: 0, limit: 100 }); assert.strictEqual(page.total, 28);
+  const hidden = String(rows[1][2]); assert.ok(hidden.length >= 3);
+  assert.ok(!g.get({ action: 'search', q: hidden + ' ' + rows[1][3] }).results.some(x => x.id === rows[1][0]));
+});
 t('unknown action', () => { const g = fresh(); assert.strictEqual(g.post({ action: 'nope' }).ok, false); });
 
 if (require.main === module) {

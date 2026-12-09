@@ -47,7 +47,8 @@ function buildDashboard() {
   var rows = [
     ['YSA Convention: live counts', ''],
     ['', ''],
-    ['Registered', '=IFERROR(COUNTA(' + id + '), 0)'],
+    // Cancelled/refunded and no-ticket people are hidden from the app, so they aren't counted here either.
+    ['Registered', '=IFERROR(SUMPRODUCT((' + id + ' <> "") * NOT(REGEXMATCH(' + dashCol_('Ticket') + ' & "", "(?i)^\\s*(cancel|refund|no\\s*ticket)"))), IFERROR(COUNTA(' + id + '), 0))'],
     ['Checked in', yes('Checked In')],
     ['Still to arrive', '=B3-B4'],
     ['Lost right now', yes('Lost')],
