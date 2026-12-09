@@ -711,6 +711,7 @@
   .detail-value { font-size: 13.5px; color: var(--ink); overflow-wrap: anywhere; white-space: pre-wrap; }
   .detail-value.is-empty { color: var(--muted); }
   .detail-value a { color: var(--accent); }
+  .detail-value a.tel-link { font-weight: 600; text-decoration: underline; padding: 4px 0; }
   .list-total { font-size: 12px; color: var(--muted); margin: -4px 0 2px; }
   .list-group-head {
     font-size: 11px;
@@ -2029,10 +2030,29 @@
       }).catch(function (err) { detailsLoading[id] = "Couldn't load details \u2014 " + err; render(); });
   }
 
-  function detailValueHtml(v) {
+  // Phone numbers become tap-to-call links (tel:), so staff can ring someone straight from their page.
+  function telHref(num) {
+    var d = String(num).replace(/[^\d+]/g, "");
+    if (/^\d{9}$/.test(d) && /^[2-578]/.test(d)) d = "0" + d;   // Sheets drops the leading 0 off some numbers
+    return "tel:" + d;
+  }
+  function telLink(num) {
+    return '<a class="tel-link" href="' + esc(telHref(num)) + '">' + esc(num) + '</a>';
+  }
+  var PHONE_IN_TEXT_RE = /(\+?\d[\d ()-]{7,}\d)/g;
+  function detailValueHtml(v, label) {
     if (!v) return '<span class="detail-value is-empty">\u2014</span>';
+    v = String(v);
     var e = esc(v);
     if (/^https?:\/\/\S+$/i.test(v)) e = '<a href="' + e + '" target="_blank" rel="noopener noreferrer">' + e + '</a>';
+    else if (/phone|mobile/i.test(label || "") && v.replace(/\D/g, "").length >= 8) e = telLink(v);
+    else if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) e = '<a href="mailto:' + e + '">' + e + '</a>';
+    else if (/contact/i.test(label || "")) {
+      // e.g. "Jane Smith (Mother) — 0400 555 123": link just the number part.
+      e = v.split(PHONE_IN_TEXT_RE).map(function (part, i) {
+        return (i % 2 === 1 && part.replace(/\D/g, "").length >= 8) ? telLink(part) : esc(part);
+      }).join("");
+    }
     return '<span class="detail-value">' + e + '</span>';
   }
 
@@ -5174,7 +5194,7 @@
       } else if (view.personTab === "details") {
         if (r.details) {
           body = '<div class="details-card">' + r.details.map(function (kv) {
-            return '<div class="detail-row"><span class="detail-label">' + esc(kv[0]) + '</span>' + detailValueHtml(kv[1]) + '</div>';
+            return '<div class="detail-row"><span class="detail-label">' + esc(kv[0]) + '</span>' + detailValueHtml(kv[1], kv[0]) + '</div>';
           }).join("") + '</div>';
         } else if (detailsLoading[r.id] && detailsLoading[r.id] !== "loading") {
           body = '<div class="empty-note">' + esc(detailsLoading[r.id]) + '</div>';
