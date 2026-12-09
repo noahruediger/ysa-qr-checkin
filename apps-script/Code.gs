@@ -423,6 +423,33 @@ function handlePost_(body) {
     return ({ ok: true, justCheckedIn: !!justIn, registrant: rowToRegistrant_(sh.getRange(rowT, 1, 1, sh.getLastColumn()).getValues()[0], map) });
   }
 
+  // Settings "Reset check-in data" (Admin only): everyone back to not checked in, no pack or shirt
+  // given and no airport pickup, with the times and staff names cleared. Lost flags and printing
+  // are left alone. One write per column.
+  if (action === 'resetCheckins') {
+    if (!isAdminDevice_(body.deviceId)) return { ok: false, error: 'admin only' };
+    var RESET_GROUPS = [
+      ['Checked In', 'Checked In At', 'Checked In By'],
+      ['Pack Given', 'Pack Given At', 'Pack Given By'],
+      ['Shirt Given', 'Shirt Given At', 'Shirt Given By'],
+      ['Picked Up', 'Picked Up At', 'Picked Up By']
+    ];
+    var counts = { checkedIn: 0, pack: 0, shirt: 0, pickedUp: 0 };
+    var countKeys = ['checkedIn', 'pack', 'shirt', 'pickedUp'];
+    if (!reg.rows.length) return ({ ok: true, counts: counts });
+    RESET_GROUPS.forEach(function (g, gi) {
+      if (!map[g[0]]) return;
+      var flagIdx = map[g[0]] - 1;
+      reg.rows.forEach(function (row) { if (String(row[flagIdx]).trim().toLowerCase() === 'yes') counts[countKeys[gi]]++; });
+      sh.getRange(reg.firstDataRow, map[g[0]], reg.rows.length, 1).setValues(reg.rows.map(function () { return ['No']; }));
+      for (var k = 1; k < g.length; k++) {
+        if (!map[g[k]]) continue;
+        sh.getRange(reg.firstDataRow, map[g[k]], reg.rows.length, 1).setValues(reg.rows.map(function () { return ['']; }));
+      }
+    });
+    return ({ ok: true, counts: counts });
+  }
+
   // Print tab "Reset printing": everyone back to not printed, except walk-ins (their blank card is their lanyard).
   if (action === 'resetPrinted') {
     if (!isAdminDevice_(body.deviceId)) return { ok: false, error: 'admin only' };

@@ -82,6 +82,25 @@ t('access code locks GET and POST', () => {
   assert.ok(g.get({ action: 'list', key: '4321' }).ok);
   assert.ok(g.post({ action: 'checkin', id: 'YSA-0001', key: '4321' }).ok);
 });
+t('reset check-in data clears check-ins, packs, shirts and pickups (Admin only), keeps lost', () => {
+  const g = fresh();
+  g.post({ action: 'registerStaff', deviceId: 'DA', name: 'Boss', role: 'Admin' });
+  g.post({ action: 'registerStaff', deviceId: 'DB', name: 'Helper', role: 'Other' });
+  g.post({ action: 'setStaffAccess', deviceId: 'DA', target: 'DB', status: 'Approved' });
+  g.post({ action: 'checkin', id: 'YSA-0001', deviceId: 'DB', by: 'Helper' });
+  g.post({ action: 'markTask', id: 'YSA-0002', task: 'pack', value: true, deviceId: 'DB' });
+  g.post({ action: 'markTask', id: 'YSA-0002', task: 'shirt', value: true, deviceId: 'DB' });
+  g.post({ action: 'markPickedUp', id: 'YSA-0003', value: true, deviceId: 'DB' });
+  g.post({ action: 'setLost', id: 'YSA-0004', value: true, deviceId: 'DB' });
+  assert.strictEqual(g.post({ action: 'resetCheckins', deviceId: 'DB' }).error, 'admin only');
+  const r = g.post({ action: 'resetCheckins', deviceId: 'DA', by: 'Boss' });
+  assert.ok(r.ok, JSON.stringify(r)); assert.ok(r.counts.checkedIn >= 2); assert.ok(r.counts.pickedUp >= 1);
+  const list = g.get({ action: 'list', deviceId: 'DA' }).registrants;
+  assert.ok(list.every(x => !x.checkedIn && !x.packGiven && !x.shirtGiven && !x.pickedUp), 'all cleared');
+  assert.ok(list.every(x => !x.checkedInAt && !x.checkedInBy && !x.pickedUpAt));
+  assert.ok(list.find(x => x.id === 'YSA-0004').lost, 'lost kept');
+  assert.ok(g.get({ action: 'rev', feed: '0', deviceId: 'DA' }).feed.some(ev => ev.a === 'resetCheckins'));
+});
 t('reset printing is admin only once an Admin exists', () => {
   const g = fresh();
   g.post({ action: 'registerStaff', deviceId: 'DA', name: 'Boss', role: 'Admin' });
