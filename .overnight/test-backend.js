@@ -227,6 +227,108 @@ t('cancelled/refunded and no-ticket people are hidden from list, paging and sear
 });
 t('unknown action', () => { const g = fresh(); assert.strictEqual(g.post({ action: 'nope' }).ok, false); });
 
+t('registrant carries shirt size, colour, paid, college and room', () => {
+  const head = ['QR ID','First Name','Last Name','College','Room Number','T-Shirt Colour','T-Shirt Size','Shirt Paid','Ticket'];
+  const rows = [
+    ['YSA-0001','Ann','A','Cromwell','145A','Black','L','Yes','On-site'],
+    ['YSA-0002','Ben','B','St John\'s','','Beige','??','No','Off-site'],
+    ['YSA-0003','Cat','C','','','','','','Waitlist']
+  ];
+  const g = gas.load({ Registrants: [head].concat(rows) });
+  const list = g.get({ action: 'list' }).registrants;
+  const by = id => list.find(x => x.id === id);
+  assert.strictEqual(list.length, 3, 'off-site and waitlist stay in the list');
+  assert.strictEqual(by('YSA-0001').college, 'Cromwell');
+  assert.strictEqual(by('YSA-0001').room, '145A');
+  assert.strictEqual(by('YSA-0001').shirtColour, 'Black');
+  assert.strictEqual(by('YSA-0001').shirtSize, 'L');
+  assert.strictEqual(by('YSA-0001').shirtPaid, 'Yes');
+  assert.strictEqual(by('YSA-0002').shirtSize, '??');
+  assert.strictEqual(by('YSA-0002').shirtPaid, 'No');
+  assert.strictEqual(by('YSA-0002').room, null);
+  assert.strictEqual(by('YSA-0003').college, null);
+  assert.strictEqual(by('YSA-0003').shirtSize, null);
+  assert.strictEqual(by('YSA-0003').shirtPaid, null);
+  const details = g.get({ action: 'person', id: 'YSA-0002' }).details;
+  assert.ok(details.some(kv => kv[0] === 'T-Shirt Size' && kv[1] === '??'));
+  const saved = g.post({ action: 'markTask', id: 'YSA-0001', task: 'pack', value: true, by: 'Ella' }).registrant;
+  assert.strictEqual(saved.college, 'Cromwell');
+  assert.strictEqual(saved.shirtSize, 'L');
+  assert.strictEqual(saved.room, '145A');
+});
+
+t('a single check-in write does not read the whole sheet while holding the lock', () => {
+  const g = fresh();
+  g.get({ action: 'list' });
+  const sh = g._ss.getSheetByName('Registrants');
+  const full = (sh.getLastRow() - 1) * sh.getLastColumn();
+  sh._lockedCells = 0;
+  sh._cellsRead = 0;
+  const r = g.post({ action: 'markTask', id: 'YSA-0001', task: 'pack', value: true, by: 'Ella' });
+  assert.ok(r.ok && r.registrant.packGiven, JSON.stringify(r));
+  assert.ok(sh._lockedCells < full / 4, 'locked cells ' + sh._lockedCells + ' vs full ' + full);
+  assert.ok(sh._cellsRead < full, 'cells read ' + sh._cellsRead + ' vs full ' + full);
+  sh._lockedCells = 0;
+  g.post({ action: 'markPrinted', ids: ['YSA-0002'] });
+  assert.ok(sh._lockedCells < full / 2, 'print locked cells ' + sh._lockedCells + ' vs full ' + full);
+});
+
+t('room warning still comes back on a one-row write', () => {
+  const head = ['QR ID','First Name','Last Name','Ticket','College','Room Number','Airport Pickup Needed','Pickup Time'];
+  const rows = [
+    ['YSA-0001','Ann','A','On-site','Cromwell','12','No',''],
+    ['YSA-0002','Ben','B','On-site','Cromwell','12','No','']
+  ];
+  const g = gas.load({ Registrants: [head].concat(rows) });
+  const r = g.post({ action: 'markTask', id: 'YSA-0001', task: 'shirt', value: true, by: 'Noah' });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.ok(r.registrant.issues.some(i => i.type === 'Room'), JSON.stringify(r.registrant.issues));
+});
+
+t('blank Staff, Log and Problems rows are skipped and new rows append after real data', () => {
+  const staffHead = ['Name','Role','Device','First Connected','Last Seen','Device ID','Last Active','Status','Approved By','Approved At'];
+  const blankS = staffHead.map(() => '');
+  const ella = ['Ella','Admin','Mac','','','DE','','Approved','',''];
+  const em = ['Em','Other','Android','','','DM','','Approved','',''];
+  const spaces = staffHead.map(() => ' ');
+  const logHead = ['Time','Staff','Device','Action','QR ID','Name','Detail'];
+  const blankL = logHead.map(() => '');
+  const oldLog = ['1 Nov, 9:00 AM','Ella','DE','Seed','YSA-0099','Old','kept'];
+  const probHead = ['Problem ID','Reported At','Reported By','Problem','Status','Resolved At','Resolved By'];
+  const blankP = probHead.map(() => '');
+  const oldProb = ['P-OLD','1 Nov','Ella','Door stuck','Open','',''];
+  const g = gas.load(Object.assign(JSON.parse(JSON.stringify(fixture)), {
+    Staff: [staffHead, blankS, ella, spaces, em, blankS],
+    Log: [logHead, blankL, oldLog, blankL],
+    Problems: [probHead, blankP, oldProb, blankP]
+  }));
+  const staff = g.get({ action: 'staff', deviceId: 'DE' }).staff;
+  assert.strictEqual(staff.length, 2, JSON.stringify(staff));
+  assert.deepStrictEqual(staff.map(s => s.name), ['Ella', 'Em']);
+  const probs = g.get({ action: 'problems', deviceId: 'DE' }).problems;
+  assert.strictEqual(probs.length, 1);
+  assert.strictEqual(probs[0].text, 'Door stuck');
+  assert.ok(g.post({ action: 'reportProblem', deviceId: 'DE', by: 'Ella', text: 'Printer jam', id: 'P-NEW' }).ok);
+  const psheet = g._ss.getSheetByName('Problems')._data();
+  assert.ok(psheet[1].every(v => String(v || '').trim() === ''), 'gap row kept');
+  const texts = psheet.map(r => String(r[3] || '').trim());
+  assert.ok(texts.indexOf('Printer jam') > texts.indexOf('Door stuck'));
+  assert.ok(g.post({ action: 'checkin', id: 'YSA-0001', by: 'Ella', deviceId: 'DE' }).ok);
+  const log = g._ss.getSheetByName('Log')._data();
+  assert.ok(log[1].every(v => String(v || '').trim() === ''), 'log gap kept');
+  const actions = log.map(r => String(r[3] || '').trim());
+  assert.ok(actions.indexOf('Checked in') > actions.indexOf('Seed'));
+  assert.ok(g.post({ action: 'registerStaff', deviceId: 'DNEW', name: 'New Person', role: 'Other' }).ok);
+  const ssheet = g._ss.getSheetByName('Staff')._data();
+  const names = ssheet.map(r => String(r[0] || '').trim());
+  assert.strictEqual(names[1], '');
+  assert.ok(names.indexOf('New Person') > names.indexOf('Em'));
+  assert.ok(g.post({ action: 'setStaffAccess', deviceId: 'DE', target: 'DM', status: 'Denied' }).ok);
+  const emRow = ssheet.findIndex(r => String(r[5] || '').trim() === 'DM');
+  assert.strictEqual(String(ssheet[emRow][7]).trim(), 'Denied');
+  assert.ok(ssheet[1].every(v => String(v || '').trim() === ''));
+});
+
 if (require.main === module) {
   const extra = process.argv[2]; if (extra) require(require('path').resolve(extra));
 }

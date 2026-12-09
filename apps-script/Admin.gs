@@ -4,8 +4,10 @@
  *
  *   fixStampColumns  Turns old timestamps stored as raw numbers (e.g. 46279.45903) in any
  *                    "... At" column into readable text like "14 Sep, 11:01 AM".
- *   buildDashboard   Rewrites the Dashboard tab with live counts that find their columns by
- *                    header name, so it keeps working whatever order the columns are in.
+ *   buildDashboard   Rewrites a tab named Dashboard (not "Data Dashboard") with live counts
+ *                    that find their columns by header name. Do not run this on the master
+ *                    convention sheet: that file already has a Data Dashboard the committee
+ *                    maintains, and this function would add a separate Dashboard tab.
  */
 
 function fixStampColumns() {

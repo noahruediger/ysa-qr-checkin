@@ -37,12 +37,13 @@ function listProblems_() {
   if (lastRow < 2) return { ok: true, problems: [] };
   var values = sh.getRange(2, 1, lastRow - 1, sh.getLastColumn()).getDisplayValues();
   var problems = values.map(function (row) {
+    if (rowBlank_(row)) return null;
     function g(h) { return map[h] ? row[map[h] - 1] : ''; }
     return {
       id: g('Problem ID'), at: g('Reported At'), by: g('Reported By'), text: g('Problem'),
       status: g('Status') || 'Open', resolvedAt: g('Resolved At'), resolvedBy: g('Resolved By')
     };
-  }).filter(function (p) { return p.id || p.text; });
+  }).filter(function (p) { return p && (String(p.id || '').trim() || String(p.text || '').trim()); });
   problems.reverse(); // newest first
   return { ok: true, problems: problems };
 }
@@ -61,7 +62,7 @@ function reportProblem_(body) {
   set('Reported By', String(body.by || '').trim());
   set('Problem', text.slice(0, 2000));
   set('Status', 'Open');
-  sh.appendRow(row);
+  appendRecord_(sh, row);
   return { ok: true, id: id };
 }
 

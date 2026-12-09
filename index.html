@@ -819,6 +819,8 @@
   .detail-label { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
   .detail-value { font-size: 13.5px; color: var(--ink); overflow-wrap: anywhere; white-space: pre-wrap; }
   .detail-value.is-empty { color: var(--muted); }
+  .detail-value.is-unpaid { color: var(--warning); font-weight: 700; }
+  .person-facts-head { font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); padding: 8px 12px 0; }
   .detail-value a { color: var(--accent); }
   .detail-value a.tel-link { font-weight: 600; text-decoration: underline; padding: 4px 0; }
   .list-total { font-size: 12px; color: var(--muted); margin: -4px 0 2px; }
@@ -2199,7 +2201,7 @@
       lost: false, lostAt: null, needsPickup: false, pickupTime: null,
       details: [["QR ID", w.id], ["Name", w.name], ["Ward", w.ward || ""], ["Walk-in", "Yes"], ["Registered At", w.at || ""]],
       pickedUp: false, pickedUpAt: null, team: null, photo: w.photo || null,
-      shirtSize: null, shirtColour: null,
+      shirtSize: null, shirtColour: null, shirtPaid: null, college: null, room: null,
       packGiven: !!(localTasks[w.id] && localTasks[w.id].pack), packGivenAt: (localTasks[w.id] && localTasks[w.id].pack) || null,
       shirtGiven: !!(localTasks[w.id] && localTasks[w.id].shirt), shirtGivenAt: (localTasks[w.id] && localTasks[w.id].shirt) || null,
       walkin: true
@@ -2244,13 +2246,51 @@
     for (var i = 0; i < r.details.length; i++) { if (labelRe.test(r.details[i][0])) return r.details[i][1] || ""; }
     return "";
   }
+  // Blank and the sheet's "??" placeholder both need a readable label at the desk.
+  function sheetFact(v) {
+    var s = String(v == null ? "" : v).trim();
+    if (!s) return { empty: true, text: "\u2014" };
+    if (/^\?+$/.test(s)) return { empty: true, unknown: true, text: "Unknown" };
+    return { empty: false, text: s };
+  }
+  function paidFact(v) {
+    var f = sheetFact(v);
+    if (f.empty) return f;
+    if (/^y(es)?$/i.test(f.text)) return { empty: false, text: "Paid" };
+    if (/^n(o)?$/i.test(f.text)) return { empty: false, text: "Not paid" };
+    return f;
+  }
+  function firstFact(r, field, re) {
+    if (r[field] != null && String(r[field]).trim() !== "") return r[field];
+    return detailOf(r, re);
+  }
   function shirtText(r) {
-    var size = r.shirtSize || detailOf(r, /shirt.*size/i);
-    var colour = r.shirtColour || detailOf(r, /shirt.*colou?r/i);
+    var size = sheetFact(firstFact(r, "shirtSize", /shirt.*size/i));
+    var colour = sheetFact(firstFact(r, "shirtColour", /shirt.*colou?r/i));
+    var paid = paidFact(firstFact(r, "shirtPaid", /shirt.*paid/i));
     var bits = [];
-    if (size) bits.push("Size " + size);
-    if (colour) bits.push(colour);
+    if (!size.empty) bits.push("Size " + size.text);
+    else if (size.unknown) bits.push("Size unknown");
+    if (!colour.empty) bits.push(colour.text);
+    else if (colour.unknown) bits.push("Colour unknown");
+    if (!paid.empty) bits.push(paid.text);
+    else if (paid.unknown) bits.push("Paid unknown");
     return bits.join(" \u00b7 ");
+  }
+  function personFactsHtml(r) {
+    var rows = [
+      ["College", sheetFact(firstFact(r, "college", /^college$/i))],
+      ["Room", sheetFact(firstFact(r, "room", /^room number$/i))],
+      ["Shirt size", sheetFact(firstFact(r, "shirtSize", /shirt.*size/i))],
+      ["Shirt colour", sheetFact(firstFact(r, "shirtColour", /shirt.*colou?r/i))],
+      ["Shirt paid", paidFact(firstFact(r, "shirtPaid", /shirt.*paid/i))]
+    ];
+    return '<div class="details-card person-facts"><div class="person-facts-head">Stay &amp; shirt</div>' +
+      rows.map(function (kv) {
+        var f = kv[1];
+        var cls = "detail-value" + (f.empty ? " is-empty" : "") + (f.text === "Not paid" ? " is-unpaid" : "");
+        return '<div class="detail-row"><span class="detail-label">' + esc(kv[0]) + '</span><span class="' + cls + '">' + esc(f.text) + '</span></div>';
+      }).join("") + "</div>";
   }
 
   // Every column of the Sheet row, in sheet order, as [label, value] pairs.
@@ -2317,7 +2357,9 @@
   }
   var PHONE_IN_TEXT_RE = /(\+?\d[\d ()-]{7,}\d)/g;
   function detailValueHtml(v, label) {
-    if (!v) return '<span class="detail-value is-empty">\u2014</span>';
+    var fact = sheetFact(v);
+    if (fact.empty) return '<span class="detail-value is-empty">' + fact.text + '</span>';
+    v = fact.text;
     v = String(v);
     var e = esc(v);
     if (/^https?:\/\/\S+$/i.test(v)) e = '<a href="' + e + '" target="_blank" rel="noopener noreferrer">' + e + '</a>';
@@ -2440,6 +2482,9 @@
       photo: r.photo || r.photoUrl || null,
       shirtSize: r.shirtSize || null,
       shirtColour: r.shirtColour || null,
+      shirtPaid: r.shirtPaid || null,
+      college: r.college || null,
+      room: r.room || null,
       packGiven: r.packGiven === undefined ? !!(localTasks[r.id] && localTasks[r.id].pack) : !!r.packGiven,
       packGivenAt: r.packGiven === undefined ? friendlyTime(localTasks[r.id] && localTasks[r.id].pack) : friendlyTime(r.packGivenAt),
       shirtGiven: r.shirtGiven === undefined ? !!(localTasks[r.id] && localTasks[r.id].shirt) : !!r.shirtGiven,
@@ -2588,7 +2633,12 @@
     return view.screen === "tab" && (view.activeTab === "settings" || view.activeTab === "dashboard");
   }
 
-  function setStaffList(list) { staffList = list; staffListAt = Date.now(); }
+  function setStaffList(list) {
+    staffList = (list || []).filter(function (s) {
+      return !!(s && (String(s.name || "").trim() || String(s.deviceId || "").trim()));
+    });
+    staffListAt = Date.now();
+  }
 
   // showErrors = the person just typed their name, so it counts as a change (and shows in the sync box).
   // Otherwise it's the quiet "I'm still here" refresh when the app loads.
@@ -2822,7 +2872,7 @@
       reconcileLegacyTicks();
       lastPeopleRefresh = Date.now();
       savePeopleCache(data, true);
-      setConnStatus("Connected — live off the test Sheet (" + state.registrants.length + " registrants)", true);
+      setConnStatus("Connected — live off the Sheet (" + state.registrants.length + " registrants)", true);
       render();
       bootProgress(data.registrants.length, data.registrants.length);
       endAccessWait();
@@ -2977,6 +3027,12 @@
         pickupTime: needsPickup ? pick(PICKUPS) : null,
         team: TEAMS[(i - 1) % TEAMS.length]
       };
+      r.college = chance(0.82) ? pick(["Cromwell", "St John's", "Women's"]) : "";
+      r.room = r.college ? String(10 + Math.floor(rand() * 340)) : "";
+      var shirtOrdered = chance(0.55);
+      r.shirtSize = shirtOrdered ? pick(SIZES.concat(["??"])) : "";
+      r.shirtColour = shirtOrdered ? pick(["Black", "White", "Beige"]) : "";
+      r.shirtPaid = shirtOrdered ? (chance(0.88) ? "Yes" : "No") : "";
 
       var phone = "04" + Math.floor(10 + rand() * 90) + " 555 " + ("00" + Math.floor(rand() * 1000)).slice(-3);
       var contactPhone = "0400 555 " + ("00" + Math.floor(rand() * 1000)).slice(-3);
@@ -2986,7 +3042,8 @@
         ["Phone", phone], ["Email", (first + "." + last).toLowerCase().replace(/[^a-z.]/g, "") + i + "@example.com"],
         ["Ward", r.ward], ["Stake", r.stake], ["Dietary", r.dietary || ""],
         ["Emergency contact", pick(FEMALE.concat(MALE)) + " " + last + " (" + relation + ") — " + contactPhone],
-        ["Accommodation", pick(STAY)], ["T-shirt size", pick(SIZES)], ["Payment", pick(PAYMENT)],
+        ["Accommodation", pick(STAY)], ["College", r.college], ["Room Number", r.room],
+        ["T-Shirt Size", r.shirtSize], ["T-Shirt Colour", r.shirtColour], ["Shirt Paid", r.shirtPaid],
         ["Needs airport pickup", r.needsPickup ? "Yes" : "No"], ["Pickup time", r.pickupTime || ""],
         ["Team", r.team], ["Notes", r.dietary === "Nut allergy" ? "Carries an EpiPen" : ""]
       ];
@@ -3614,12 +3671,12 @@
       .then(function (res) {
         if (res && res.ok) {
           rec.synced = true;
-          setConnStatus("Connected — live off the test Sheet", true);
+          setConnStatus("Connected — live off the Sheet", true);
           finish(res.registrant || null);
         } else if (res && res.error === "taken") {
           w.saving = false;
           w.error = rec.id + " is already linked to " + (res.name || "someone else") + " in the Sheet. Give them a different blank card.";
-          setConnStatus("Connected — live off the test Sheet", true);
+          setConnStatus("Connected — live off the Sheet", true);
           render();
         } else {
           // Sheet script hasn't got the walk-in update yet — keep it on this phone and retry later.
@@ -3691,7 +3748,12 @@
     var local = localProblems.slice();
     if (!BACKEND_URL) { problemsList = local; problemsStatus = ""; render(); return; }
     apiGet("problems").then(function (d) {
-      if (d && d.ok) { problemsList = (d.problems || []).concat(local); problemsStatus = ""; }
+      if (d && d.ok) {
+        problemsList = (d.problems || []).filter(function (p) {
+          return !!(p && (String(p.id || "").trim() || String(p.text || "").trim()));
+        }).concat(local);
+        problemsStatus = "";
+      }
       else { problemsList = local; problemsStatus = "Couldn’t load the Problems tab — the Sheet script needs the problems update (" + (d && d.error) + "). Showing problems saved on this phone."; }
       if (view.screen === "problems") render();
     }).catch(function (err) {
@@ -3835,7 +3897,7 @@
       var current = liveRegistrant(registrantId, r);
       if (res && res.ok && res.registrant) {
         adoptServerRegistrant(current, res.registrant);
-        setConnStatus("Connected — live off the test Sheet", true);
+        setConnStatus("Connected — live off the Sheet", true);
       } else if (!(res && res.ok)) {
         current.checkedIn = false;
         current.checkedInAt = null;
@@ -3873,7 +3935,7 @@
       var current = liveRegistrant(registrantId, r);
       if (res && res.ok && res.registrant) {
         adoptServerRegistrant(current, res.registrant);
-        setConnStatus("Connected — live off the test Sheet", true);
+        setConnStatus("Connected — live off the Sheet", true);
       } else if (!(res && res.ok)) {
         current.lost = prevLost;
         current.lostAt = prevAt;
@@ -3923,28 +3985,32 @@
     lastUpdatedRegistrant = r.id;
     render();
     if (BACKEND_URL) {
-      // Queue the tick and any check-in change together. The Sheet also marks Checked In
-      // once both tasks are Yes, so a second phone doesn't have to see both ticks itself.
+      // The Sheet marks Checked In once both tasks are Yes, so the completing tick
+      // does not also send a separate check-in write (that second write only queued
+      // behind the lock). Unticking still sends uncheckin, because the Sheet does not
+      // clear Checked In when a tick is removed.
+      var madeCheckin = checkInChange === "checkin";
       apiPost({ action: "markTask", id: r.id, task: t.key, value: !!c.next, at: r[t.atField] }).then(function (res) {
         if (res && res.superseded) return;
         var current = liveRegistrant(r.id, r);
         if (res && res.ok) {
           if (res.registrant) adoptServerRegistrant(current, res.registrant);
-          setConnStatus("Connected — live off the test Sheet", true);
+          setConnStatus("Connected — live off the Sheet", true);
           render();
         } else {
           current[t.field] = !c.next;
           current[t.atField] = c.next ? null : current[t.atField];
+          if (madeCheckin) { current.checkedIn = false; current.checkedInAt = null; current.checkedInBy = null; }
           setConnStatus("Couldn’t save that tick — " + ((res && res.error) || "the Sheet refused it") + ".", false);
           render();
         }
       }).catch(function (err) { setConnStatus("Tick saved on this phone — " + err + ". It will retry.", false); });
-      if (checkInChange) {
-        apiPost({ action: checkInChange, id: r.id, at: r.checkedInAt }).then(function (res2) {
+      if (checkInChange === "uncheckin") {
+        apiPost({ action: "uncheckin", id: r.id, at: r.checkedInAt }).then(function (res2) {
           if (res2 && res2.superseded) return;
           var current2 = liveRegistrant(r.id, r);
           if (res2 && res2.ok && res2.registrant) { adoptServerRegistrant(current2, res2.registrant); render(); }
-          else if (res2 && !res2.ok && checkInChange === "uncheckin") setConnStatus("Undo saved on this phone only — the Sheet still shows them checked in", false);
+          else if (res2 && !res2.ok) setConnStatus("Undo saved on this phone only — the Sheet still shows them checked in", false);
         }).catch(function () { /* the tick queue retries this too */ });
       }
     }
@@ -3974,7 +4040,7 @@
         var current = liveRegistrant(r.id, r);
         if (res && res.ok) {
           if (res.registrant) adoptServerRegistrant(current, res.registrant);
-          setConnStatus("Connected — live off the test Sheet", true);
+          setConnStatus("Connected — live off the Sheet", true);
           render();
         } else {
           current.pickedUp = !c.next;
@@ -4019,7 +4085,7 @@
         if (rr) { rr.qrPrinted = true; if (!rr.qrPrintedAt) rr.qrPrintedAt = nowTime(); }
       });
     }
-    setConnStatus("Connected — live off the test Sheet", true);
+    setConnStatus("Connected — live off the Sheet", true);
     if (typeof view !== "undefined" && view && !viewBlocksRefreshRender()) renderKeepingScroll();
   }
 
@@ -4075,6 +4141,7 @@
       parts.push(r.id, r.name, r.checkedIn ? 1 : 0, r.checkedInAt || "", r.lost ? 1 : 0, r.lostAt || "",
         r.packGiven ? 1 : 0, r.packGivenAt || "", r.shirtGiven ? 1 : 0, r.shirtGivenAt || "",
         r.pickedUp ? 1 : 0, r.pickedUpAt || "", r.qrPrinted ? 1 : 0,
+        r.college || "", r.room || "", r.shirtSize || "", r.shirtColour || "", r.shirtPaid || "",
         r.walkin ? 1 : 0, r.needsPickup ? 1 : 0, r.pickupTime || "");
     }
     return parts.join("\u0001");
@@ -4791,7 +4858,7 @@
             var r = byId(state.registrants, id);
             if (r) { r.qrPrinted = true; r.qrPrintedAt = stamp; }
           });
-          setConnStatus("Connected — live off the test Sheet", true);
+          setConnStatus("Connected — live off the Sheet", true);
         } else {
           setConnStatus("Marking printed failed — " + (res && res.error), false);
         }
@@ -4871,7 +4938,7 @@
         applyLocal();
         var n = typeof res.reset === "number" ? res.reset : wasPrinted;
         view.printToast = "Printing reset \u2014 " + n + " lanyard" + (n === 1 ? "" : "s") + " marked not printed.";
-        setConnStatus("Connected \u2014 live off the test Sheet", true);
+        setConnStatus("Connected \u2014 live off the Sheet", true);
       } else {
         view.printToast = "Couldn\u2019t reset \u2014 the Sheet script needs the reset update (" + (res && res.error) + "). Nothing was changed.";
         setConnStatus("Reset failed \u2014 " + (res && res.error), false);
@@ -5746,7 +5813,7 @@
         '<div class="person-layout">' +
           '<div class="person-col person-col-a">' +
             '<button class="back-link" data-action="backFromScanned" type="button">&larr; Back</button>' +
-            alreadyWarn + idCard + lostSection +
+            alreadyWarn + idCard + personFactsHtml(r) + lostSection +
           '</div>' +
           '<div class="person-col person-col-b">' + tabs + body + qrCard + '</div>' +
         '</div>';

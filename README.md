@@ -1,6 +1,6 @@
 # YSA QR Check-In
 
-A phone-first check-in app for the Brisbane YSA Convention. Staff scan the QR code on a lanyard to check people in, flag lost people, tick off airport pickups, and print lanyards. Everything reads and writes live to a Google Sheet.
+A phone-first check-in app for the Brisbane YSA Convention (starts 31 Dec 2026, about 1,063 registrants). Staff scan the QR code on a lanyard to check people in, flag lost people, tick off airport pickups, and print lanyards. Everything reads and writes live to the convention master Google Sheet.
 
 - `index.html` — the app (one file, runs in any phone or laptop browser)
 - `sw.js`, `manifest.webmanifest`, `icons/`, `vendor/` — make it installable and let it open with no signal (see **Offline and installing**)
@@ -12,9 +12,13 @@ Without a backend connected, the app runs on built-in demo data.
 
 ## Setup
 
-### 1. Make the Google Sheet
+The live workbook is **Brisbane YSA Convention 2026-27 – MASTER LIST**. The app's Settings screen has an **Open master sheet** link to it. Tabs that matter: `Data Dashboard` (the committee's counts — leave it alone), `Registrants` (1,063 people, 67 columns), `Log`, `Problems`, `Staff`. The script finds Registrants columns by header name (row 1), so column order doesn't matter.
 
-Create a Google Sheet with a tab named exactly `Registrants` (or let `Import.gs` create it, see **Importing from the registration form**). The script finds columns by their header name (row 1), so column order doesn't matter and extra columns are fine.
+Do not point the app at a copy, and do not turn on `syncFromForm` (see **Do not import from the form** below).
+
+### 1. The Registrants tab
+
+One row per person, including off-site and waitlist (everyone gets a lanyard and stays in the app). Cancelled / refunded / no-ticket rows stay on the sheet but are hidden from phones. The script finds columns by their header name (row 1), so column order doesn't matter and extra columns are fine.
 
 **Registrants** — one row per person. Required headers:
 
@@ -28,6 +32,8 @@ Create a Google Sheet with a tab named exactly `Registrants` (or let `Import.gs`
 | `QR Printed`, `QR Printed At` | Filled in by the app |
 | `Checked In`, `Checked In At` | Filled in by the app |
 | `Lost`, `Lost At` | Filled in by the app |
+| `College`, `Room Number` | Shown on the person page. Blank is fine (off-site, waitlist) |
+| `T-Shirt Size`, `T-Shirt Colour`, `Shirt Paid` | Shown on the person page. `??` displays as Unknown |
 
 Any app column that's missing (`QR Printed`, `Checked In`, `Lost`, `Team`, `Photo URL`, `Picked Up`, `Pack Given`, `Shirt Given`, the `… At` and `… By` columns) is added automatically the first time the script runs (`Walk-in` and `Registered At` are added with the first walk-in). Every other column (phone, emergency contact, allergies, etc.) shows up on the person's Details page in the app.
 
@@ -53,28 +59,26 @@ After editing the script later, use **Deploy → Manage deployments → Edit →
 
 The URL is saved on that phone only. To set up another phone quickly, use **Settings → Share QR code** on a connected phone: step 1 opens the app, step 2 is a setup QR they scan from **Settings → Scan setup QR code** on their phone.
 
-### Importing from the registration form
+### Do not import from the form
 
-The real registrations live in the form's responses sheet, which belongs to the convention admin account. Don't point the app at that file. Keep a separate check-in Sheet you own and copy people across with `Import.gs`:
+`Import.gs` can copy a form-responses sheet into Registrants, matching people by email. **Do not run `syncFromForm` or `installSyncTrigger` on the master.** Families share email addresses, so that match would merge the wrong people. The master Registrants tab is already the list the app uses. `Import.gs` is still in the project so the code is there; leave it switched off.
 
-1. In the check-in Sheet's Apps Script: **Project Settings → Script Properties → Add**: `SOURCE_SHEET_ID` = the ID from the responses sheet's URL (between `/d/` and `/edit`). If the tab isn't called `DO NOT EDIT!!! LIVE DATA`, also add `SOURCE_TAB`.
-2. Run `syncFromForm` once from the editor (approve permissions). Everyone appears on the `Registrants` tab with a QR ID (`YSA-0001`, `YSA-0002`, …) and the form questions turned into the app's columns (Ward, Stake, Dietary, Allergies, Airport pickup, Photo …).
-3. Run `installSyncTrigger` once. From then on it re-imports every 5 minutes, so late registrations and edits reach every phone by themselves. (`removeSyncTrigger` stops it.)
-
-The import matches people by email, never deletes anyone, and never touches the columns the app writes (Checked In, Lost, Pack/Shirt, Printed, Team, Picked Up …), so it's always safe to run again. A person keeps their QR ID for good. Your account only needs view access to the responses sheet.
-
-The script also understands the form's own question headers directly (e.g. "Ward/ Branch:"), so a Sheet that still has them works too.
+The script also understands the form's own question headers directly (e.g. "Ward/ Branch:") if a column was never renamed.
 
 ### Access code (optional, recommended)
 
 Anyone with the /exec link can otherwise read the Sheet through it. To lock it: **Project Settings → Script Properties → Add** `ACCESS_CODE` = any code (e.g. `ysa2026`). Then on each phone, enter the code under **Settings → Access code** and tap **Connect**. The setup QR from **Settings → Share QR code** includes the code, so scanning it sets up both.
 
-Only phones listed as **Admin** on the `Staff` tab can use **Reset printing** (once at least one Admin exists).
+Only phones listed as **Admin** on the `Staff` tab can use **Reset printing** or **Reset check-ins, packs, shirts & pickups** (once at least one Admin exists).
 
 ### One-off tidy-ups (Admin.gs)
 
 - `fixStampColumns`: turns old timestamps saved as numbers (e.g. `46279.45903`) into readable text.
-- `buildDashboard`: rebuilds the `Dashboard` tab with live counts (registered, checked in, lost, printed, pack/shirt, pickups, dietary, allergies, walk-ins, and checked in per team). It finds columns by header name, so column order doesn't matter.
+- `buildDashboard`: rebuilds a tab named `Dashboard` with live counts. **Do not run it on the master.** The master's counts live on `Data Dashboard`, which this does not touch; running it would add a second tab named Dashboard.
+
+### Reset (Admin)
+
+On a phone that is an approved Admin: **Settings → Reset check-ins, packs, shirts & pickups** clears Checked In, pack given, shirt given and airport pickup for everyone, including the times and staff names. Lost flags and printed lanyards stay. **Print → Reset printing** marks everyone except walk-ins as not printed. Both refuse the request from a non-Admin phone once an Admin exists. Nothing is deleted from Registrants. Use the check-in reset after a practice run, before the real doors open.
 
 ## Photos
 
@@ -102,6 +106,7 @@ For people who sign up on the day. In **Other → Walk-ins → Print blank cards
 
 - **Scan sounds:** each scan beeps differently: checked in (two rising beeps), already checked in (two flat beeps), **lost person** (urgent alarm), unknown code (low buzz), blank walk-in card (one beep). Android phones also vibrate; iPhones don't allow websites to vibrate, so they beep only (and stay quiet with the silent switch on). Turn it off or test it in **Settings → Scan sounds**.
 - **Already checked in:** scanning a lanyard that's already been used shows "Already checked in at 9:42 AM by Ella", to catch shared lanyards.
+- **Stay and shirt:** the person page always shows college, room, shirt size, shirt colour and shirt paid (Registrants headers `College`, `Room Number`, `T-Shirt Size`, `T-Shirt Colour`, `Shirt Paid`). A blank cell shows as —, and the sheet's `??` placeholder shows as Unknown. Shirt paid shows as Paid or Not paid. Off-site and waitlist people stay on the page with a blank room.
 - **Allergies and medical notes:** a red Allergy pill (with what it is) and a Medical notes pill show on the person's screen and in the People list. Cards can also print an ALLERGY badge (Print → layout options → Allergy pill).
 - **Lost-person alert:** when anyone marks someone lost, a red banner appears on every phone within about 10 seconds, with a beep. Tap it to open the person; × hides it on that phone.
 - **Desk search:** someone without their lanyard can be found by typing their phone number (any format, +61 or 04…) or email on the People tab. Those are looked up in the Sheet, not kept on every phone.
@@ -144,6 +149,10 @@ The box in the top right shows how the phone is talking to the Sheet:
 Check-in ticks (pack and shirt), lost flags and pickups are kept on the phone until the Sheet accepts them, including across a reload. Someone is marked **Checked In** in the Sheet once both pack and shirt are Yes, even if those ticks were made on two different phones. Lost is a set flag (with a confirm), not a toggle. Times are shown in Brisbane local time.
 
 Each open app asks the Sheet "has anything changed?" every 8 seconds (a tiny request that doesn't read the Sheet), and only downloads everyone again when something has. It also does a full refresh every 2 minutes as a safety net. (With an older Sheet script that doesn't have `Live.gs`, it falls back to a full refresh every 25 seconds.) An unrecognised QR code is checked against the Sheet once before it's reported as unknown. If the Sheet is busy or slow, a save is cut off after about 45 seconds and retried, so one stuck save can’t hold up the rest.
+
+## Load test
+
+`node .overnight/load-test.js` replays six phones checking people in at once, against a local mock of a 1,063 × 67 sheet. It does not call Google. It refuses to run if you pass the master spreadsheet id. The test Apps Script /exec URL is not stored in this repo; do not point a stress test at the live web app.
 
 ## Problems and staff
 
