@@ -714,6 +714,44 @@
   .pickup-pill { font: inherit; font-size: 15px; font-weight: 500; padding: 10px 14px; border-radius: 999px; border: 2px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
   .pickup-pill.is-done { background: var(--success); border-color: var(--success); color: #fff; }
   .pickup-row { display: flex; align-items: stretch; gap: 8px; }
+  /* ---------- Follow-ups ---------- */
+  .fu-pill { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; background: #e8e8e8; color: #444; }
+  .fu-form { background: #fcdfc0; color: #8a4a0f; } .fu-room { background: #c9dbf7; color: #1d4a8a; }
+  .fu-pickup { background: #f9d1eb; color: #8a1d62; } .fu-dup { background: #dbd1f5; color: #4a2d8a; }
+  .fu-temple { background: #fff2c1; color: #7a5d00; } .fu-ticket { background: #f4cccc; color: #8a1d1d; }
+  .fu-shirt { background: #d9edd1; color: #2d6a1d; } .fu-namecheck { background: #cdeded; color: #1d6a6a; }
+  .fu-other { background: #ebebeb; color: #555; }
+  .fu-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .fu-chips::-webkit-scrollbar { display: none; }
+  .fu-chip { font: inherit; flex: none; font-size: 13px; font-weight: 600; padding: 8px 12px; border-radius: 999px; border: 2px solid transparent; cursor: pointer; white-space: nowrap; }
+  .fu-chip.fu-all { background: var(--surface); border-color: var(--line); color: var(--ink); }
+  .fu-chip.is-on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+  .fu-list { display: flex; flex-direction: column; gap: 8px; }
+  .fu-row { display: flex; align-items: stretch; gap: 8px; }
+  .fu-main { font: inherit; flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 12px; text-align: left; padding: 10px 12px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-m); color: var(--ink); cursor: pointer; }
+  .fu-main:hover { border-color: var(--accent); }
+  .fu-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .fu-name { font-size: 15px; font-weight: 600; }
+  .fu-meta { font-size: 12px; color: var(--muted); }
+  .fu-issues { display: flex; flex-direction: column; gap: 5px; margin-top: 3px; }
+  .fu-issue { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+  .fu-issue-note { font-size: 12.5px; color: var(--ink-soft, var(--ink)); overflow-wrap: anywhere; }
+  .fu-call { flex: none; width: 76px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-decoration: none;
+    background: var(--success); color: #fff; border-radius: var(--radius-m); font-size: 22px; padding: 6px 4px; }
+  .fu-call-num { font-size: 10.5px; font-weight: 600; text-align: center; line-height: 1.15; overflow-wrap: anywhere; }
+  .fu-call.is-empty { background: var(--surface-2); color: var(--muted); border: 1px dashed var(--line); }
+  .fu-person { display: flex; flex-direction: column; gap: 10px; }
+  .fu-flag-box { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: var(--radius-m); background: var(--critical-tint); border: 1px solid var(--critical); }
+  .fu-flag-head { font-weight: 700; color: var(--critical); font-size: 14px; }
+  .fu-flag-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+  .fu-flag-note { font-size: 13.5px; color: var(--ink); overflow-wrap: anywhere; }
+  .fu-phone-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--radius-m); background: var(--success-tint); color: var(--ink); text-decoration: none; }
+  .fu-phone-row.is-empty { background: var(--surface-2); }
+  .fu-phone-icon { font-size: 22px; }
+  .fu-phone-text { display: flex; flex-direction: column; }
+  .fu-phone-num { font-size: 17px; font-weight: 700; color: var(--success); }
+  .fu-phone-sub { font-size: 12px; color: var(--muted); }
   /* ---------- Dashboard: Live activity ---------- */
   .live-feed { display: flex; flex-direction: column; gap: 10px; }
   .live-feed-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; font-weight: 600; }
@@ -2249,6 +2287,31 @@
     if (/^\d{9}$/.test(d) && /^[2-578]/.test(d)) d = "0" + d;   // Sheets drops the leading 0 off some numbers
     return "tel:" + d;
   }
+  var FOLLOWUP_ORDER = ["Form not filled", "Room", "Airport pickup", "Duplicate / email", "Temple", "Ticket", "Shirt", "Name check", "Team", "Gender", "Other"];
+  var FOLLOWUP_CLASS = {
+    "Form not filled": "fu-form", "Room": "fu-room", "Airport pickup": "fu-pickup", "Duplicate / email": "fu-dup",
+    "Temple": "fu-temple", "Ticket": "fu-ticket", "Shirt": "fu-shirt", "Name check": "fu-namecheck"
+  };
+  function fuPill(type) {
+    return '<span class="fu-pill ' + (FOLLOWUP_CLASS[type] || "fu-other") + '">' + esc(type) + '</span>';
+  }
+  // Phone + follow-ups block on a person's Check-in tab.
+  function personFollowUpHtml(r) {
+    var phoneRow = r.phone
+      ? '<a class="fu-phone-row" href="' + esc(telHref(r.phone)) + '"><span class="fu-phone-icon" aria-hidden="true">&#128222;</span>' +
+          '<span class="fu-phone-text"><span class="fu-phone-num">' + esc(r.phone) + '</span><span class="fu-phone-sub">Tap to call</span></span></a>'
+      : '<div class="fu-phone-row is-empty"><span class="fu-phone-icon" aria-hidden="true">&#128222;</span><span class="fu-phone-text"><span class="fu-phone-sub">No phone number on the Sheet</span></span></div>';
+    var issues = r.issues || [];
+    var flagBox = issues.length
+      ? '<div class="fu-flag-box">' +
+          '<div class="fu-flag-head">&#9873; Flagged &middot; ' + issues.length + ' to follow up</div>' +
+          issues.map(function (it) {
+            return '<div class="fu-flag-item">' + fuPill(it.type) + '<span class="fu-flag-note">' + esc(it.note || "") + '</span></div>';
+          }).join("") +
+        '</div>'
+      : '';
+    return '<div class="card fu-person">' + flagBox + phoneRow + '</div>';
+  }
   function telLink(num) {
     return '<a class="tel-link" href="' + esc(telHref(num)) + '">' + esc(num) + '</a>';
   }
@@ -2382,6 +2445,10 @@
       shirtGiven: r.shirtGiven === undefined ? !!(localTasks[r.id] && localTasks[r.id].shirt) : !!r.shirtGiven,
       shirtGivenAt: r.shirtGiven === undefined ? friendlyTime(localTasks[r.id] && localTasks[r.id].shirt) : friendlyTime(r.shirtGivenAt),
       walkin: !!r.walkin || isWalkinCode(r.id),
+      phone: r.phone || null,
+      flagged: !!r.flagged,
+      flagNote: r.flagNote || null,
+      issues: Array.isArray(r.issues) ? r.issues : [],
       checkedInBy: r.checkedInBy || null,
       lostBy: r.lostBy || null,
       packGivenBy: r.packGivenBy || null,
@@ -2923,6 +2990,14 @@
         ["Needs airport pickup", r.needsPickup ? "Yes" : "No"], ["Pickup time", r.pickupTime || ""],
         ["Team", r.team], ["Notes", r.dietary === "Nut allergy" ? "Carries an EpiPen" : ""]
       ];
+      r.phone = phone;
+      r.issues = [];
+      if (chance(0.06)) r.issues.push({ type: "Form not filled", note: "Ticket bought but didn't fill out the form. Email them the form link.", manual: true });
+      if (chance(0.05)) r.issues.push({ type: "Shirt", note: "Ordered a shirt but the size is unknown.", manual: true });
+      if (chance(0.04)) r.issues.push({ type: "Duplicate / email", note: "Shares an email with someone else. Get their own email if possible.", manual: true });
+      if (r.needsPickup && chance(0.2)) r.issues.push({ type: "Airport pickup", note: "Airport pickup says Yes but no pickup time." });
+      if (chance(0.04)) r.issues.push({ type: "Room", note: "On-site ticket but no room yet." });
+      r.flagged = r.issues.some(function (x) { return x.manual; });
       // Checked in = every item on the check-in list is done. A few people are part-way through.
       r.packGiven = checkedIn || chance(0.1);
       r.packGivenAt = r.packGiven ? (r.checkedInAt || "9:50 AM") : null;
@@ -2962,6 +3037,8 @@
       personTab: "checkin",    // sub-tab within the scanned card: "checkin" | "details"
       otherPage: null,
       pickupSearch: "",
+      followSearch: "",
+      followType: "",
       pickupView: (function () { try { return localStorage.getItem("qrPickupView") || "list"; } catch (e) { return "list"; } })(),         // which page is open within "Other": null (landing) | "airport" | "dietary" | "teams"
       pinError: false,
       staffUnlocked: true,
@@ -4256,8 +4333,8 @@
     if (tab === "details" && view.registrantId) loadDetails(view.registrantId);
   }
 
-  var pickupTyping = false;
-  function setOtherPage(page) { view.otherPage = page; view.pickupSearch = ""; pickupTyping = false; render(); }
+  var pickupTyping = false, followTyping = false;
+  function setOtherPage(page) { view.otherPage = page; view.pickupSearch = ""; view.followSearch = ""; pickupTyping = false; followTyping = false; render(); }
 
   function otherBack() { view.otherPage = null; render(); }
 
@@ -4977,6 +5054,10 @@
         el.innerHTML =
           '<h2 class="screen-title">Other</h2>' +
           '<div class="lanyard-list">' +
+            '<button class="lookup-item" data-action="otherPage" data-page="followups" type="button">' +
+              '<span class="lookup-name">Follow-ups</span>' +
+              '<span class="lookup-meta">' + state.registrants.filter(function (r) { return r.issues && r.issues.length; }).length + ' flagged people to follow up</span>' +
+            '</button>' +
             '<button class="lookup-item" data-action="otherPage" data-page="airport" type="button">' +
               '<span class="lookup-name">Airport pickup list</span>' +
               '<span class="lookup-meta">' + pickupCount + ' need a pickup</span>' +
@@ -4997,11 +5078,55 @@
         return;
       }
 
-      var pageTitle = view.otherPage === "airport" ? "Airport pickup" : (view.otherPage === "dietary" ? "Dietary requirements" : (view.otherPage === "walkins" ? "Walk-ins" : "Team rosters"));
+      var pageTitle = view.otherPage === "followups" ? "Follow-ups" : view.otherPage === "airport" ? "Airport pickup" : (view.otherPage === "dietary" ? "Dietary requirements" : (view.otherPage === "walkins" ? "Walk-ins" : "Team rosters"));
       caption.textContent = "Tap Back to return to the other lists.";
 
       var body = "";
-      if (view.otherPage === "airport") {
+      if (view.otherPage === "followups") {
+        var flaggedAll = state.registrants.filter(function (r) { return r.issues && r.issues.length; });
+        var typeCounts = {};
+        flaggedAll.forEach(function (r) {
+          var seen = {};
+          r.issues.forEach(function (it) { if (!seen[it.type]) { seen[it.type] = 1; typeCounts[it.type] = (typeCounts[it.type] || 0) + 1; } });
+        });
+        var types = FOLLOWUP_ORDER.filter(function (t) { return typeCounts[t]; })
+          .concat(Object.keys(typeCounts).filter(function (t) { return FOLLOWUP_ORDER.indexOf(t) === -1; }));
+        var ft = view.followType && typeCounts[view.followType] ? view.followType : "";
+        var fq = view.followSearch.trim().toLowerCase();
+        var shown = flaggedAll.filter(function (r) {
+          if (ft && !r.issues.some(function (it) { return it.type === ft; })) return false;
+          if (fq && (r.name + " " + (r.ward || "") + " " + r.id + " " + (r.phone || "") + " " + r.issues.map(function (it) { return it.note; }).join(" ")).toLowerCase().indexOf(fq) === -1) return false;
+          return true;
+        }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); });
+        var chip = function (t, label, n) {
+          return '<button class="fu-chip' + (ft === t ? ' is-on' : '') + ' ' + (t ? (FOLLOWUP_CLASS[t] || 'fu-other') : 'fu-all') + '" data-action="followType" data-type="' + esc(t) + '" type="button">' + esc(label) + ' <span class="mono">' + n + '</span></button>';
+        };
+        body = '<div class="pickup-toolbar">' +
+            '<input class="text-input" id="followSearch" type="search" inputmode="search" autocomplete="off" placeholder="Search name, phone or problem" value="' + esc(view.followSearch) + '">' +
+            '<div class="fu-chips">' + chip("", "All", flaggedAll.length) + types.map(function (t) { return chip(t, t, typeCounts[t]); }).join("") + '</div>' +
+          '</div>' +
+          '<div class="pickup-summary"><span>' + shown.length + (shown.length === 1 ? ' person' : ' people') + (ft ? ' &middot; ' + esc(ft) : '') + '</span><span>Tap a person to open them</span></div>' +
+          (shown.length
+            ? '<div class="fu-list">' + shown.map(function (r) {
+                var its = ft ? r.issues.filter(function (it) { return it.type === ft; }).concat(r.issues.filter(function (it) { return it.type !== ft; })) : r.issues;
+                return '<div class="fu-row">' +
+                  '<button class="fu-main" data-action="scan" data-id="' + esc(r.id) + '" type="button">' +
+                    avatarHtml(r, true) +
+                    '<span class="fu-body">' +
+                      '<span class="fu-name">' + esc(r.name) + '</span>' +
+                      '<span class="fu-meta">' + esc([r.team, r.ward].filter(Boolean).join(" \u00b7 ")) + '</span>' +
+                      '<span class="fu-issues">' + its.map(function (it) {
+                        return '<span class="fu-issue">' + fuPill(it.type) + '<span class="fu-issue-note">' + esc(it.note || "") + '</span></span>';
+                      }).join("") + '</span>' +
+                    '</span>' +
+                  '</button>' +
+                  (r.phone
+                    ? '<a class="fu-call" href="' + esc(telHref(r.phone)) + '" aria-label="Call ' + esc(r.name) + '"><span aria-hidden="true">&#128222;</span><span class="fu-call-num">' + esc(r.phone) + '</span></a>'
+                    : '<span class="fu-call is-empty"><span aria-hidden="true">&#128222;</span><span class="fu-call-num">No phone</span></span>') +
+                '</div>';
+              }).join("") + '</div>'
+            : '<div class="empty-note">' + (flaggedAll.length ? 'No one matches.' : 'No one is flagged. Nice.') + '</div>');
+      } else if (view.otherPage === "airport") {
         var allPickups = state.registrants.filter(function (r) { return r.needsPickup; });
         var pq = view.pickupSearch.trim().toLowerCase();
         var pickups = pq ? allPickups.filter(function (r) {
@@ -5144,6 +5269,12 @@
           '<h2 class="screen-title">' + esc(pageTitle) + '</h2>' +
           '<button class="back-link" data-action="otherBack" type="button">Back</button>' +
         '</div>' + body;
+      var followInput = document.getElementById("followSearch");
+      if (followInput) {
+        if (followTyping) { followInput.focus(); var fkv = followInput.value; followInput.setSelectionRange(fkv.length, fkv.length); }
+        followInput.addEventListener("input", function () { followTyping = true; view.followSearch = followInput.value; render(); });
+        followInput.addEventListener("blur", function () { setTimeout(function () { if (document.activeElement !== document.getElementById("followSearch")) followTyping = false; }, 0); });
+      }
       var pickupInput = document.getElementById("pickupSearch");
       if (pickupInput) {
         if (pickupTyping) { pickupInput.focus(); var pkv = pickupInput.value; pickupInput.setSelectionRange(pkv.length, pkv.length); }
@@ -5588,7 +5719,8 @@
             '<div class="task-meta" style="text-align:center">' +
               (r.checkedIn ? '&#10003; Checked in ' + esc(r.checkedInAt || '') + (r.checkedInBy ? ' by ' + esc(r.checkedInBy) : '') : 'They\'re checked in once everything above is ticked') +
             '</div>' +
-          '</div>';
+          '</div>' +
+          personFollowUpHtml(r);
       } else if (view.personTab === "details") {
         if (r.details) {
           body = '<div class="details-card">' + r.details.map(function (kv) {
@@ -6019,6 +6151,7 @@
       else if (action === "backFromScanned") backFromScanned();
       else if (action === "personTab") setPersonTab(t.getAttribute("data-tab"));
       else if (action === "askPickup") askPickup(t.getAttribute("data-id"));
+      else if (action === "followType") { view.followType = t.getAttribute("data-type") || ""; render(); }
       else if (action === "pickupView") {
         view.pickupView = t.getAttribute("data-view") || "list";
         try { localStorage.setItem("qrPickupView", view.pickupView); } catch (e) {}

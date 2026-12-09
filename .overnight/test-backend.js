@@ -46,6 +46,25 @@ t('live activity feed: events in order, only newer ones, retries not doubled', (
   for (let i = 0; i < 60; i++) g.post({ action: 'setLost', id: 'YSA-0003', value: i % 2 === 0 });
   const big = g.get({ action: 'rev', feed: '0' }).feed; assert.ok(big.length <= 40 && big.length > 5);
 });
+t('follow-ups: flag note typed, live room + pickup checks, phone sent', () => {
+  const head = ['QR ID','First Name','Last Name','Ticket','Flag','Flag Note','Phone','College','Room Number','Airport Pickup Needed','Pickup Time'];
+  const rows = [
+    ['YSA-0001','Ann','A','On-site',true,"Ticket bought but didn't fill out the form. Email them the form link.",'412345678','','', 'No',''],
+    ['YSA-0002','Ben','B','On-site',false,'','0400 111 222','Cromwell','12','Yes',''],
+    ['YSA-0003','Cat','C','On-site',false,'','','Cromwell','12','Yes','9am'],
+    ['YSA-0004','Dan','D','Off-site',true,'Ordered a shirt but the size is unknown.','','','','No',''],
+    ['YSA-0005','Eve','E','Cancelled/Refunded',false,'','','Cromwell','12','No','']
+  ];
+  const g = gas.load({ Registrants: [head].concat(rows) });
+  const list = g.get({ action: 'list' }).registrants;
+  const by = id => list.find(x => x.id === id);
+  assert.strictEqual(by('YSA-0001').phone, '0412345678');
+  assert.deepStrictEqual(by('YSA-0001').issues.map(i => i.type), ['Form not filled', 'Room']);
+  assert.deepStrictEqual(by('YSA-0002').issues.map(i => i.type), ['Room', 'Airport pickup']);
+  assert.deepStrictEqual(by('YSA-0003').issues.map(i => i.type), ['Room']);
+  assert.ok(by('YSA-0004').flagged); assert.strictEqual(by('YSA-0004').issues[0].type, 'Shirt');
+  assert.strictEqual(list.length, 4, 'cancelled person hidden and not counted in the room');
+});
 t('busy lock answers JSON', () => {
   const g = fresh(); g.LockService.getScriptLock = () => ({ tryLock: () => false, releaseLock: () => {} });
   const r = g.post({ action: 'checkin', id: 'YSA-0001' }); assert.strictEqual(r.error, 'busy');
