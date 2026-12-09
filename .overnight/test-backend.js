@@ -29,6 +29,23 @@ t('rev bumps on writes and lost list shows up', () => {
   g.post({ action: 'setLost', id: 'YSA-0003', value: false });
   assert.strictEqual(g.get({ action: 'rev' }).lost.length, 0);
 });
+t('live activity feed: events in order, only newer ones, retries not doubled', () => {
+  const g = fresh();
+  assert.strictEqual(g.get({ action: 'rev' }).feed, undefined, 'no feed unless asked');
+  assert.deepStrictEqual(g.get({ action: 'rev', feed: '0' }).feed, []);
+  g.post({ action: 'checkin', id: 'YSA-0001', by: 'Ella' });
+  g.post({ action: 'checkin', id: 'YSA-0001', by: 'Ella' });   // retry of the same save
+  g.post({ action: 'markTask', id: 'YSA-0002', task: 'pack', value: true, by: 'Noah' });
+  g.post({ action: 'reportProblem', id: 'YSA-0002', by: 'Noah', text: 'x' });   // not a people change
+  const r = g.get({ action: 'rev', feed: '0' });
+  assert.strictEqual(r.feed.length, 2, JSON.stringify(r.feed));
+  assert.strictEqual(r.feed[0].d, 'Checked in'); assert.strictEqual(r.feed[0].by, 'Ella'); assert.ok(r.feed[0].n);
+  assert.strictEqual(r.feed[1].d, 'Check-in pack given');
+  assert.strictEqual(r.feedSeq, r.feed[1].s);
+  assert.strictEqual(g.get({ action: 'rev', feed: String(r.feed[0].s) }).feed.length, 1);
+  for (let i = 0; i < 60; i++) g.post({ action: 'setLost', id: 'YSA-0003', value: i % 2 === 0 });
+  const big = g.get({ action: 'rev', feed: '0' }).feed; assert.ok(big.length <= 40 && big.length > 5);
+});
 t('busy lock answers JSON', () => {
   const g = fresh(); g.LockService.getScriptLock = () => ({ tryLock: () => false, releaseLock: () => {} });
   const r = g.post({ action: 'checkin', id: 'YSA-0001' }); assert.strictEqual(r.error, 'busy');

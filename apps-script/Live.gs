@@ -29,6 +29,7 @@ function bumpRev_(body, out) {
   var props = PropertiesService.getScriptProperties();
   var rev = (parseInt(props.getProperty(REV_PROP), 10) || 0) + 1;
   props.setProperty(REV_PROP, String(rev));
+  if (body && out) addFeedEvent_(body, out);
   if (body && (body.action === 'setLost' || body.action === 'toggleLost') && out && out.registrant) {
     var lost = readLostMap_();
     var r = out.registrant;
@@ -60,14 +61,81 @@ function syncLostFromRegistrants_(registrants) {
   if (before !== after) writeLostMap_(lost);
 }
 
+// ---------- live activity feed (Dashboard "Live activity" card) ----------
+// The last few changes, kept in Script Properties so the cheap "rev" poll can hand them out
+// without reading the Sheet. Each event: s = sequence number, t = time (ms), a = action,
+// id / n / tm = person, d = detail, by = staff name.
+var FEED_PROP = 'activityFeed';
+var FEED_MAX = 40;
+
+function readFeed_() {
+  try {
+    var f = JSON.parse(PropertiesService.getScriptProperties().getProperty(FEED_PROP) || '{}') || {};
+    if (!f.items) f.items = [];
+    if (!f.seq) f.seq = 0;
+    return f;
+  } catch (e) { return { seq: 0, items: [] }; }
+}
+
+function feedDetail_(body, r, out) {
+  var a = body.action, on = isTrue_(body.value);
+  if (a === 'checkin') return 'Checked in';
+  if (a === 'uncheckin') return 'Check-in undone';
+  if (a === 'setLost' || a === 'toggleLost') return r && r.lost ? 'Reported LOST' : 'Found';
+  if (a === 'markPickedUp') return on ? 'Picked up from the airport' : 'Airport pickup undone';
+  if (a === 'markTask') {
+    var what = body.task === 'pack' ? 'Check-in pack' : body.task === 'shirt' ? 'Shirt' : String(body.task);
+    return what + (on ? ' given' : ' untick') + (on && out && out.justCheckedIn ? ' \u2014 now checked in' : '');
+  }
+  if (a === 'markPrinted') { var n = (body.ids || (body.id ? [body.id] : [])).length; return n + ' lanyard' + (n === 1 ? '' : 's') + ' printed'; }
+  if (a === 'resetPrinted') return 'Printing reset';
+  if (a === 'registerWalkin') return 'Walk-in signed up';
+  return String(a);
+}
+
+function addFeedEvent_(body, out) {
+  try {
+    if (out.already) return;   // e.g. scanned someone who was already checked in: nothing changed
+    var r = out.registrant || null;
+    var ev = {
+      t: new Date().getTime(),
+      a: String(body.action || ''),
+      id: body.action === 'markPrinted' || body.action === 'resetPrinted' ? '' : String(body.id || (r && r.id) || ''),
+      n: r ? String(r.name || '').trim().slice(0, 60) : '',
+      tm: r ? String(r.team || '').slice(0, 20) : '',
+      d: feedDetail_(body, r, out),
+      by: String(body.by || '').slice(0, 40)
+    };
+    var feed = readFeed_();
+    var last = feed.items.length ? feed.items[feed.items.length - 1] : null;
+    // A phone retrying the same save shouldn't show up twice.
+    if (last && last.a === ev.a && last.id === ev.id && last.d === ev.d && ev.t - last.t < 120000) return;
+    feed.seq += 1;
+    ev.s = feed.seq;
+    feed.items.push(ev);
+    if (feed.items.length > FEED_MAX) feed.items = feed.items.slice(-FEED_MAX);
+    var json = JSON.stringify(feed);
+    while (json.length > 8500 && feed.items.length > 5) { feed.items.shift(); json = JSON.stringify(feed); }
+    PropertiesService.getScriptProperties().setProperty(FEED_PROP, json);
+  } catch (err) { /* the change itself already worked */ }
+}
+
 // doGet action=rev — cheap: no Sheet read.
-function revInfo_() {
+// With feed=<last seen number>, also returns the activity events after it.
+function revInfo_(params) {
   var lost = readLostMap_();
   var list = Object.keys(lost).map(function (id) {
     var p = lost[id];
     return { id: id, name: p.name, team: p.team, at: p.at, by: p.by };
   });
-  return { ok: true, rev: getRevNumber_(), lost: list, serverTime: new Date().getTime() };
+  var info = { ok: true, rev: getRevNumber_(), lost: list, serverTime: new Date().getTime() };
+  if (params && params.feed != null && params.feed !== '') {
+    var since = parseInt(params.feed, 10) || 0;
+    var feed = readFeed_();
+    info.feedSeq = feed.seq;
+    info.feed = feed.items.filter(function (ev) { return ev.s > since; });
+  }
+  return info;
 }
 
 // Simple trigger: a hand edit on the Registrants tab also counts as a change, so phones pick it up.
