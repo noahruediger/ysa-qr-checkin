@@ -1341,10 +1341,12 @@
 
   /* Double-sided Officeworks layout. The 2×2 block has no gutter. On the front it sits in the
      top-left with a 5 mm margin; on the back it sits in the top-right (long-edge flip) with the
-     columns swapped. Trim marks live in the outer blank only, never across the cards. */
+     columns swapped. Cut lines are on the front only, along every card edge, and run out to the paper. */
   .duplex-page { position: relative; box-sizing: border-box; }
   .duplex-page .print-card { outline: none; }
-  .duplex-tick { position: absolute; background: #8a8a8a; pointer-events: none; z-index: 2; }
+  .duplex-cut { position: absolute; pointer-events: none; z-index: 3; }
+  .duplex-cut-v { border-left: 0.4pt dashed #8a8a8a; width: 0; }
+  .duplex-cut-h { border-top: 0.4pt dashed #8a8a8a; height: 0; }
   .print-card.duplex-back { justify-content: flex-start; }
   .duplex-photo-wrap { position: relative; flex: 1 1 0; min-height: 30mm; width: 100%; margin-top: 1mm; }
   .duplex-photo, .duplex-placeholder {
@@ -4660,7 +4662,7 @@
               ? toggle("showEvent", "Event title") + toggle("cutLines", "Cut lines")
               : toggle("showEvent", "Event title") + toggle("showTeam", "Team name") +
                 toggle("showDietary", "Dietary pill") + toggle("showAllergy", "Allergy pill") + toggle("showId", "ID under QR") +
-                toggle("cutLines", st.fold ? "Cut & fold lines" : (st.duplex ? "Trim marks" : "Cut lines"))) +
+                toggle("cutLines", st.fold ? "Cut & fold lines" : "Cut lines")) +
           '</div>' +
           '<div class="preset-actions">' +
             '<input class="text-input" id="presetName-' + scope + '" type="text" placeholder="Name this layout" maxlength="40">' +
@@ -5065,31 +5067,31 @@
   // 4–5 mm. 5 mm keeps the cards clear of that strip. 4 mm would only save a millimetre and can
   // clip on a machine whose unprintable edge is 5 mm.
   var DUPLEX_EDGE = 5;
-  function addDuplexTicks(page, st, isBack) {
+  function addDuplexCutLines(page, st) {
+    // Front only. Three verticals and three horizontals: the outer edges of the block and the
+    // centre splits. Each one runs along that edge and continues out to the paper so a ruler
+    // or guillotine can be lined up in the blank. Backs are left clear so a line can't cross a photo.
     var bw = 2 * st.cardW, bh = 2 * st.cardH;
-    var x0 = isBack ? (210 - DUPLEX_EDGE - bw) : DUPLEX_EDGE;
-    var y0 = DUPLEX_EDGE;
+    var x0 = DUPLEX_EDGE, y0 = DUPLEX_EDGE;
     var x1 = x0 + bw, y1 = y0 + bh;
-    var cx = x0 + st.cardW, cy = y0 + st.cardH;
-    var len = 4, gap = 1.5, stroke = 0.3;
-    var add = function (x, y, w, h) {
+    var inset = 0.4; // just inside the sheet so the stroke isn't clipped by the page
+    var half = 0.07; // half of the 0.4pt stroke, so the line is centred on the card edge
+    var pageW = 210, pageH = 296;
+    var add = function (cls, x, y, size) {
       var d = document.createElement("div");
-      d.className = "duplex-tick";
+      d.className = "duplex-cut " + cls;
       d.style.left = x + "mm";
       d.style.top = y + "mm";
-      d.style.width = w + "mm";
-      d.style.height = h + "mm";
+      if (cls === "duplex-cut-v") d.style.height = size + "mm";
+      else d.style.width = size + "mm";
       page.appendChild(d);
     };
-    // Marks sit in the outer blank only: the right strip on the front, the left strip on the back,
-    // plus the bottom strip on both. They show the right/left trim, the bottom trim, and the two splits.
-    var side = isBack ? (x0 - gap - len) : (x1 + gap);
-    add(side, y0 - stroke / 2, len, stroke);
-    add(side, cy - stroke / 2, len, stroke);
-    add(side, y1 - stroke / 2, len, stroke);
-    add(x0 - stroke / 2, y1 + gap, stroke, len);
-    add(cx - stroke / 2, y1 + gap, stroke, len);
-    add(x1 - stroke / 2, y1 + gap, stroke, len);
+    [x0, x0 + st.cardW, x1].forEach(function (x) {
+      add("duplex-cut-v", x - half, inset, pageH - 2 * inset);
+    });
+    [y0, y0 + st.cardH, y1].forEach(function (y) {
+      add("duplex-cut-h", inset, y - half, pageW - 2 * inset);
+    });
   }
   function buildDuplexPage(group, st, isBack) {
     var page = document.createElement("div");
@@ -5125,7 +5127,7 @@
       card.setAttribute("data-duplex-row", String(rows[n]));
       page.appendChild(card);
     }
-    if (st.cutLines) addDuplexTicks(page, st, isBack);
+    if (st.cutLines && !isBack) addDuplexCutLines(page, st);
     return page;
   }
   function renderDuplexCards(ids, st, container) {
@@ -5975,7 +5977,7 @@
       if (lanyardSt.duplex) {
         duplexNote = '<div class="duplex-note">' +
           '<div class="duplex-note-title">Officeworks double-sided</div>' +
-          '<p>Cards touch, in the top-left of each front (5 mm margin). Trim the right strip, trim the bottom strip, then one vertical and one horizontal cut. At the kiosk: <strong>double-sided, flip on long edge, A4, 100% / actual size</strong>. Backs sit in the top-right with the columns swapped, so each photo lines up and the blank strips stay on the same edges.</p>' +
+          '<p>Cards touch, in the top-left of each front (5 mm margin). Grey cut lines run along every card edge and out to the paper. Trim the right strip, trim the bottom strip, then the centre vertical and horizontal lines. At the kiosk: <strong>double-sided, flip on long edge, A4, 100% / actual size</strong>. Backs sit in the top-right with the columns swapped, and have no cut lines, so a line can&rsquo;t cross a photo.</p>' +
           '<label class="duplex-batch-label">People per PDF<input id="duplexBatchCount" type="number" min="1" max="1200" step="1" inputmode="numeric" value="' + (parseInt(view.printBatchCount, 10) || 200) + '"></label>' +
           '<p class="duplex-note-meta' + (selectedIds.length && duplexJob(selectedIds).capped ? ' is-warn' : '') + '" id="duplexBatchMeta">' + esc(duplexBatchMetaText()) + '</p>' +
         '</div>';
