@@ -114,6 +114,18 @@ t('regInfo returns only the first name and registered, and a bad key returns not
   assert.ok(!JSON.stringify(done).includes('Ng'));
 });
 
+t('registration page defaults to GitHub Pages, accepts localhost, and ignores other hosts', () => {
+  const g = fresh();
+  const local = g.get({ action: 'regLink', id: 'YSA-1042', page: 'http://127.0.0.1:8765/register.html?x=1' });
+  assert.strictEqual(new URL(local.url).origin, 'http://127.0.0.1:8765');
+  assert.ok(new URL(local.url).pathname.endsWith('/register.html'));
+  const evil = g.get({ action: 'regLink', id: 'YSA-1042', page: 'https://evil.example/register.html' });
+  assert.strictEqual(new URL(evil.url).origin, 'https://noahruediger.github.io');
+  g._props.REG_PAGE = 'https://example.com/custom/register.html';
+  const forced = g.get({ action: 'regLink', id: 'YSA-1042', page: 'http://localhost:9/register.html' });
+  assert.strictEqual(new URL(forced.url).href.split('?')[0], 'https://example.com/custom/register.html');
+});
+
 t('walk-ins are rejected without revealing the name', () => {
   const g = fresh();
   const link = g.get({ action: 'regLink', id: 'YSA-1044' });
@@ -135,7 +147,7 @@ t('regLink needs the staff access code; regInfo and regSubmit do not', () => {
   assert.strictEqual(link.ok, true, JSON.stringify(link));
   const u = new URL(link.url);
   assert.strictEqual(u.searchParams.get('id'), 'YSA-1042');
-  assert.ok(u.pathname.endsWith('/register.html'));
+  assert.strictEqual(u.origin + u.pathname, 'https://noahruediger.github.io/ysa-qr-checkin/register.html');
   assert.strictEqual(u.searchParams.get('api'), 'https://script.google.com/macros/s/TEST/exec');
   const info = g.get({ action: 'regInfo', id: u.searchParams.get('id'), key: u.searchParams.get('key') });
   assert.strictEqual(info.ok, true);

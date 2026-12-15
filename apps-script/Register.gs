@@ -70,10 +70,22 @@ function timingSame_(a, b) {
   return diff === 0;
 }
 
-function regPageBase_() {
+// A staff phone may ask for the registration page on the same site it is open on
+// (GitHub Pages, or a local test server). Anything else is ignored so a request
+// can't point the QR at some other website. Script Property REG_PAGE, when set,
+// always wins.
+function regPageAllowed_(raw) {
+  var page = String(raw || '').trim().replace(/[?#].*$/, '').replace(/\/$/, '');
+  if (!page) return '';
+  if (/^https:\/\/noahruediger\.github\.io\/ysa-qr-checkin\/register\.html$/i.test(page)) return page;
+  if (/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/register\.html$/i.test(page)) return page;
+  return '';
+}
+
+function regPageBase_(requested) {
   var custom = PropertiesService.getScriptProperties().getProperty('REG_PAGE');
-  var page = custom ? String(custom).trim() : REG_PAGE_DEFAULT;
-  return page.replace(/[?#].*$/, '').replace(/\/$/, '');
+  if (custom && String(custom).trim()) return String(custom).trim().replace(/[?#].*$/, '').replace(/\/$/, '');
+  return regPageAllowed_(requested) || REG_PAGE_DEFAULT;
 }
 
 function webAppUrl_() {
@@ -141,7 +153,7 @@ function regLink_(params) {
     return { ok: false, error: 'Walk-ins sign up on the walk-in screen, not this link.' };
   }
   var key = regMac_(id);
-  var url = regPageBase_() + '?id=' + encodeURIComponent(id) + '&key=' + encodeURIComponent(key);
+  var url = regPageBase_(params && params.page) + '?id=' + encodeURIComponent(id) + '&key=' + encodeURIComponent(key);
   var api = webAppUrl_();
   if (api) url += '&api=' + encodeURIComponent(api);
   return { ok: true, url: url, registered: regIsDone_(row, map) };

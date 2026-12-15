@@ -152,15 +152,7 @@ async function main() {
       localStorage.removeItem('qrCheckinPeopleCache');
       localStorage.removeItem('qrCheckinAccessKey');
     }, origin + '/exec');
-    page.on('console', msg => console.log('PAGE', msg.type(), msg.text()));
-    page.on('pageerror', err => console.log('PAGEERROR', err.message));
     await page.goto(origin + '/index.html', { waitUntil: 'networkidle0' });
-    const bootInfo = await page.evaluate(() => ({
-      url: localStorage.getItem('qrCheckinBackendUrl'),
-      bootHidden: document.getElementById('bootScreen') && document.getElementById('bootScreen').hidden,
-      text: document.body.innerText.slice(0, 500)
-    }));
-    console.log('BOOT', JSON.stringify(bootInfo));
     await page.waitForFunction(() => {
       const boot = document.getElementById('bootScreen');
       return boot && boot.hidden && document.body.innerText.indexOf('Mia Hale') !== -1;
@@ -191,7 +183,7 @@ async function main() {
     await page.screenshot({ path: path.join(OUT, 'staff-registration-qr.png') });
 
     const link = await page.$eval('#regLinkField', el => el.value);
-    console.log('LINK', link);
+    if (link.indexOf(origin) !== 0) throw new Error('registration link left the local server: ' + link);
     await page.evaluate(async () => {
       const regs = await navigator.serviceWorker.getRegistrations();
       await Promise.all(regs.map(r => r.unregister()));

@@ -4268,7 +4268,9 @@
       return;
     }
     regLinkState[id] = { loading: true };
-    trackedFetch(apiUrl({ action: "regLink", id: id })).then(function (d) {
+    // Same site as this check-in app: GitHub Pages in production, the local server in a test.
+    var pageHere = location.href.replace(/[#?].*$/, "").replace(/[^/]*$/, "") + "register.html";
+    trackedFetch(apiUrl({ action: "regLink", id: id, page: pageHere })).then(function (d) {
       if (view.registrantId !== id) return;
       if (!d || d.ok === false || !d.url) {
         regLinkState[id] = { error: (d && d.error) || "Couldn’t make the registration link." };
