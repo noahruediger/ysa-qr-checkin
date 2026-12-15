@@ -1479,6 +1479,19 @@
   .print-preview-holder .duplex-preview-label { margin-top: 5mm; }
   .print-preview-holder .duplex-preview-label:first-child { margin-top: 0; }
 
+  /* One person per A4 page: front card on the left, photo card on the right, centred. */
+  .side-page { position: relative; display: block; }
+  .side-pair { position: absolute; display: flex; }
+  .side-page .print-card { outline: none; }
+  .side-cut {
+    position: absolute; box-sizing: border-box;
+    border: 0.3mm dashed #777; pointer-events: none;
+  }
+  .side-fold {
+    position: absolute; width: 0; border-left: 0.3mm dashed #999; pointer-events: none;
+  }
+  .side-tick { position: absolute; background: #666; pointer-events: none; }
+
   /* ---------- Print tab live preview (laptop) ---------- */
   .print-layout { display: flex; flex-direction: column; gap: 14px; }
   .print-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
@@ -4930,13 +4943,14 @@
     { id: "big1", name: "Big card · 1 per page (A5)", cardW: 148, cardH: 210, gap: 10, qr: 90, nameSize: 40, topPad: 24, cutLines: true, showEvent: true, showTeam: true, showDietary: true, showId: true },
     { id: "proof", name: "Draft proof · small, saves paper", cardW: 56, cardH: 80, gap: 6, qr: 34, nameSize: 13, topPad: 8, cutLines: true, showEvent: false, showTeam: false, showDietary: true, showId: true },
     { id: "fold2", name: "Fold-over with photo · 2 per page", fold: true, cardW: 82, cardH: 130, gap: 0, qr: 50, nameSize: 22, topPad: 17, cutLines: true, showEvent: true, showTeam: false, showDietary: false, showId: true },
+    { id: "side1", name: "Single person: side by side", side: true, cardW: 82, cardH: 130, gap: 0, qr: 50, nameSize: 22, topPad: 17, cutLines: true, showEvent: true, showTeam: false, showDietary: true, showId: true },
     { id: "duplex-spaced", name: "Double-sided · spaced", duplex: "spaced", cardW: 82, cardH: 130, gap: 6, qr: 50, nameSize: 22, topPad: 17, cutLines: true, showEvent: true, showTeam: false, showDietary: true, showId: true },
     { id: "duplex-corner-marks", name: "Double-sided · corner, trim marks", duplex: "corner-marks", cardW: 82, cardH: 130, gap: 0, qr: 50, nameSize: 22, topPad: 17, cutLines: true, showEvent: true, showTeam: false, showDietary: true, showId: true },
     { id: "duplex-corner-lines", name: "Double-sided · corner, cut lines", duplex: "corner-lines", cardW: 82, cardH: 130, gap: 0, qr: 50, nameSize: 22, topPad: 17, cutLines: true, showEvent: true, showTeam: false, showDietary: true, showId: true },
     { id: "duplex-centre-lines", name: "Double-sided · centred, cut lines", duplex: "centre-lines", cardW: 82, cardH: 130, gap: 0, qr: 50, nameSize: 22, topPad: 17, cutLines: true, showEvent: true, showTeam: false, showDietary: true, showId: true },
     { id: "walkin4", name: "Walk-in card 82×130 · 4 per page", cardW: 82, cardH: 130, gap: 10, qr: 50, nameSize: 26, topPad: 17, cutLines: true, showEvent: true, showTeam: false, showDietary: false, showId: true }
   ];
-  var PRESET_FIELDS = ["cardW", "cardH", "gap", "qr", "nameSize", "topPad", "cutLines", "showEvent", "showTeam", "showDietary", "showAllergy", "showId", "fold", "duplex"];
+  var PRESET_FIELDS = ["cardW", "cardH", "gap", "qr", "nameSize", "topPad", "cutLines", "showEvent", "showTeam", "showDietary", "showAllergy", "showId", "fold", "duplex", "side"];
   var customPresets = [];
   try { customPresets = JSON.parse(localStorage.getItem("qrCheckinPrintPresets") || "[]") || []; } catch (e) { customPresets = []; }
 
@@ -4970,14 +4984,16 @@
     // duplex kinds share the 2×2 card. Spaced keeps a gutter; the others are gapless so a long-edge
     // flip still has 5 mm clear of the unprintable strip on the tight edges.
     var kind = duplexKind(o.duplex);
-    var fold = !!o.fold && !kind;
-    var gap = kind === "spaced" ? num(o.gap, 0, 16, 6) : (kind ? 0 : num(o.gap, 0, 30, 10));
+    var side = !!o.side && !kind;
+    var fold = !!o.fold && !kind && !side;
+    var gap = kind === "spaced" ? num(o.gap, 0, 16, 6) : ((kind || side || fold) ? 0 : num(o.gap, 0, 30, 10));
     var edge = 5;
     var boxH = 296; // .print-page height, a hair under A4 so a full sheet doesn't spill an extra blank page
-    var maxW = kind ? (PAGE.w - 2 * edge - gap) / 2 : (fold ? PAGE.w / 2 : PAGE.w - 2 * PAGE.margin);
+    var maxW = kind ? (PAGE.w - 2 * edge - gap) / 2 : ((fold || side) ? PAGE.w / 2 : PAGE.w - 2 * PAGE.margin);
     var maxH = kind ? (boxH - 2 * edge - gap) / 2 : (PAGE.h - 2 * PAGE.margin);
     return {
       fold: fold,
+      side: side,
       duplex: kind,
       cardW: num(o.cardW, 30, maxW, 82),
       cardH: num(o.cardH, 30, maxH, 130),
@@ -4998,6 +5014,7 @@
   });
 
   function gridFor(st) {
+    if (st.side) return { cols: 2, rows: 1, perPage: 1 };
     if (st.fold) return { cols: 1, rows: Math.max(1, Math.floor((PAGE.h - 1) / st.cardH)), perPage: Math.max(1, Math.floor((PAGE.h - 1) / st.cardH)) };
     if (st.duplex) return { cols: 2, rows: 2, perPage: 4 };
     var cols = Math.max(1, Math.floor((PAGE.w - 2 * PAGE.margin + st.gap) / (st.cardW + st.gap)));
@@ -5069,14 +5086,16 @@
     var st = sc.st, g = gridFor(st);
     var active = findPreset(sc.id);
     var mod = presetModified(scope);
-    var opts = allPresets().filter(function (p) { return !(isWalkin && (p.fold || p.duplex)); }).map(function (p) {
+    var opts = allPresets().filter(function (p) { return !(isWalkin && (p.fold || p.duplex || p.side)); }).map(function (p) {
       return '<option value="' + esc(p.id) + '"' + (p.id === sc.id ? ' selected' : '') + '>' + (isCustom(p.id) ? '★ ' : '') + esc(p.name) + '</option>';
     }).join("");
     var pages = nCards ? Math.ceil(nCards / g.perPage) : 0;
     var pageBit = "";
     if (pages && st.duplex) pageBit = " · " + pages + (pages === 1 ? " sheet (" : " sheets (") + (pages * 2) + " pages) for " + nCards;
     else if (pages) pageBit = " · " + pages + (pages === 1 ? " page" : " pages") + " for " + nCards;
-    var summary = (st.fold
+    var summary = (st.side
+        ? "Single person: " + st.cardW + " × " + st.cardH + " mm front and photo, side by side, centred · 1 per A4 page"
+        : st.fold
         ? "Fold-over: " + st.cardW + " × " + st.cardH + " mm folded, photo on the back · " + g.perPage + " people per A4 page"
         : st.duplex
         ? duplexBlurb(st)
@@ -5095,14 +5114,14 @@
           '<div class="preset-grid">' +
             numField("cardW", "Card width", "mm") + numField("cardH", "Card height", "mm") +
             numField("qr", "QR size", "mm") + numField("nameSize", isWalkin ? "Name box size" : "Name size", "pt") +
-            numField("topPad", "Top space", "mm") + ((st.fold || (st.duplex && st.duplex !== "spaced")) ? '' : numField("gap", "Gap between", "mm")) +
+            numField("topPad", "Top space", "mm") + ((st.fold || st.side || (st.duplex && st.duplex !== "spaced")) ? '' : numField("gap", "Gap between", "mm")) +
           '</div>' +
           '<div class="preset-toggles">' +
             (isWalkin
               ? toggle("showEvent", "Event title") + toggle("cutLines", "Cut lines")
               : toggle("showEvent", "Event title") + toggle("showTeam", "Team name") +
                 toggle("showDietary", "Dietary pill") + toggle("showAllergy", "Allergy pill") + toggle("showId", "ID under QR") +
-                toggle("cutLines", st.fold ? "Cut & fold lines" : "Cut lines")) +
+                toggle("cutLines", st.fold ? "Cut & fold lines" : (st.side ? "Cut & trim marks" : "Cut lines"))) +
           '</div>' +
           '<div class="preset-actions">' +
             '<input class="text-input" id="presetName-' + scope + '" type="text" placeholder="Name this layout" maxlength="40">' +
@@ -5503,6 +5522,102 @@
     }
     return card;
   }
+  // Photo card for the single-person sheet. Uses the photo already on the person
+  // (the duplex cache is only for the big double-sided batches).
+  function buildSideBack(r, st) {
+    var card = document.createElement("div");
+    card.className = "print-card duplex-back";
+    var wrap = document.createElement("div");
+    wrap.className = "duplex-photo-wrap";
+    if (r.photo) {
+      var img = document.createElement("img");
+      img.className = "duplex-photo";
+      img.alt = "";
+      img.referrerPolicy = "no-referrer";
+      img.setAttribute("data-print-photo-id", r.id);
+      img.addEventListener("error", function () {
+        if (img.parentNode) img.parentNode.replaceChild(duplexPlaceholderEl(r.name), img);
+      });
+      img.src = r.photo;
+      wrap.appendChild(img);
+    } else {
+      wrap.appendChild(duplexPlaceholderEl(r.name));
+    }
+    card.appendChild(wrap);
+    if ((st.cardH - st.topPad) >= 48) {
+      var nm = document.createElement("div");
+      nm.className = "duplex-back-name" + (String(r.name || "").length > 26 ? " is-long" : "");
+      nm.textContent = r.name || r.id || "";
+      card.appendChild(nm);
+    }
+    return card;
+  }
+  // One A4 page per person: the 82×130 front and the photo card sit side by side in the
+  // middle of the sheet, with a dashed cut box, corner trim marks, and a centre line
+  // so the pair can be cut out and folded or put back to back.
+  function addSideMarks(page, x, y, w, h) {
+    var pad = 1.6;
+    var x0 = x - pad, y0 = y - pad, x1 = x + w + pad, y1 = y + h + pad;
+    var box = document.createElement("div");
+    box.className = "side-cut";
+    box.style.left = x0 + "mm";
+    box.style.top = y0 + "mm";
+    box.style.width = (x1 - x0) + "mm";
+    box.style.height = (y1 - y0) + "mm";
+    page.appendChild(box);
+    var fold = document.createElement("div");
+    fold.className = "side-fold";
+    fold.style.left = (x + w / 2) + "mm";
+    fold.style.top = y0 + "mm";
+    fold.style.height = (y1 - y0) + "mm";
+    page.appendChild(fold);
+    var tick = 5, gap = 1.2, sw = 0.3;
+    function mark(l, tp, ww, hh) {
+      var d = document.createElement("div");
+      d.className = "side-tick";
+      d.style.left = l + "mm";
+      d.style.top = tp + "mm";
+      d.style.width = ww + "mm";
+      d.style.height = hh + "mm";
+      page.appendChild(d);
+    }
+    mark(x0 - gap - tick, y0 - sw / 2, tick, sw);
+    mark(x0 - sw / 2, y0 - gap - tick, sw, tick);
+    mark(x1 + gap, y0 - sw / 2, tick, sw);
+    mark(x1 - sw / 2, y0 - gap - tick, sw, tick);
+    mark(x0 - gap - tick, y1 - sw / 2, tick, sw);
+    mark(x0 - sw / 2, y1 + gap, sw, tick);
+    mark(x1 + gap, y1 - sw / 2, tick, sw);
+    mark(x1 - sw / 2, y1 + gap, sw, tick);
+    var mid = x + w / 2;
+    mark(mid - sw / 2, y0 - gap - tick, sw, tick);
+    mark(mid - sw / 2, y1 + gap, sw, tick);
+  }
+  function renderSideCards(ids, st, container) {
+    applyPrintBox(container, st);
+    var sheetW = 210, sheetH = 296;
+    var pairW = st.cardW * 2;
+    var pairH = st.cardH;
+    var x = (sheetW - pairW) / 2;
+    var y = (sheetH - pairH) / 2;
+    ids.forEach(function (id) {
+      var r = typeof id === "string" ? byId(state.registrants, id) : id;
+      if (!r || r.blank) return;
+      var page = document.createElement("div");
+      page.className = "print-page side-page";
+      var pair = document.createElement("div");
+      pair.className = "side-pair";
+      pair.style.left = x + "mm";
+      pair.style.top = y + "mm";
+      pair.style.width = pairW + "mm";
+      pair.style.height = pairH + "mm";
+      pair.appendChild(buildLanyardCard(r, st));
+      pair.appendChild(buildSideBack(r, st));
+      page.appendChild(pair);
+      if (st.cutLines) addSideMarks(page, x, y, pairW, pairH);
+      container.appendChild(page);
+    });
+  }
   // 5 mm: office printers (the kind in an Officeworks kiosk) usually cannot print the outer
   // 4–5 mm. 5 mm keeps the cards clear of that strip. 4 mm would only save a millimetre and can
   // clip on a machine whose unprintable edge is 5 mm.
@@ -5709,8 +5824,10 @@
     container.innerHTML = "";
     container.classList.toggle("is-fold", !!st.fold);
     container.classList.toggle("is-duplex", !!st.duplex);
+    container.classList.toggle("is-side", !!st.side);
     if (st.fold) { renderFoldCards(ids, st, container); return; }
     if (st.duplex) { renderDuplexCards(ids, st, container); return; }
+    if (st.side) { renderSideCards(ids, st, container); return; }
     var g = gridFor(st);
     applyPrintBox(container, st);
     var page = null;
@@ -5818,7 +5935,7 @@
       (remaining ? " " + remaining + " still selected — print the next batch." : "");
     view.printBusy = false;
     document.body.classList.add("printing");
-    if (PSCOPE.lanyard.st.fold || PSCOPE.lanyard.st.duplex) {
+    if (PSCOPE.lanyard.st.fold || PSCOPE.lanyard.st.duplex || PSCOPE.lanyard.st.side) {
       var doneMsg = view.printToast;
       whenPrintPhotosReady(function () { view.printToast = doneMsg; window.print(); });
       return;
@@ -5876,11 +5993,15 @@
     markPrintedThen(ids);
   }
 
+  // Person screen: one A4 page, front on the left and photo on the right. Does not
+  // clear the reprint flag — Mark reprint done stays until someone taps it.
   function reprintOne(id) {
     var r = byId(state.registrants, id);
-    if (!r) return;
-    view.selected = new Set([id]);
-    generateAndPrint();
+    var preset = findPreset("side1");
+    if (!r || !preset) return;
+    renderPrintCards([id], presetSettings(preset));
+    document.body.classList.add("printing");
+    whenPrintPhotosReady(function () { window.print(); });
   }
 
   function markReprintDone(id) {
@@ -6798,10 +6919,11 @@
             '<div><strong>Registered</strong><span>They’ve filled in their details. You can check them in.</span></div></div></div>'
         : '';
 
-      var reprintBtns = r.needsReprint
-        ? '<button class="btn btn-block" data-action="reprintOne" data-id="' + esc(r.id) + '" type="button">Reprint lanyard</button>' +
-          '<button class="btn btn-block btn-ghost" data-action="markReprintDone" data-id="' + esc(r.id) + '" type="button">Mark reprint done</button>'
-        : '';
+      var reprintBtns =
+        '<button class="btn btn-block" data-action="reprintOne" data-id="' + esc(r.id) + '" type="button">Reprint lanyard</button>' +
+        (r.needsReprint
+          ? '<button class="btn btn-block btn-ghost" data-action="markReprintDone" data-id="' + esc(r.id) + '" type="button">Mark reprint done</button>'
+          : '');
 
       var flags = "";
       var flagPills = [];
