@@ -370,6 +370,80 @@
     .has-filters .lanyard-list { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)) !important; }
   }
 
+  /* People display: pills (default), sortable table, or large photo cards.
+     The segmented control sits next to Filters. On a phone it is a single
+     cycle button, and below 360px it hides so search and Filters stay usable. */
+  .people-view-switch {
+    display: inline-flex; flex: none; align-self: stretch;
+    border: 1px solid var(--line); border-radius: var(--radius-s); overflow: hidden;
+    background: var(--surface);
+  }
+  .people-view-btn {
+    font: inherit; font-size: 13px; font-weight: 600; line-height: 1.2;
+    padding: 0 11px; border: 0; background: transparent; color: var(--ink-soft); cursor: pointer;
+    display: inline-flex; align-items: center;
+  }
+  .people-view-btn + .people-view-btn { border-left: 1px solid var(--line); }
+  .people-view-btn.is-on { background: var(--accent); color: #fff; }
+  .people-view-btn:hover:not(.is-on) { background: var(--surface-2); color: var(--ink); }
+  .people-view-cycle { display: none; flex: none; padding: 8px 10px; font-weight: 600; }
+  .people-table-wrap {
+    border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface);
+  }
+  .people-table { min-width: 980px; font-size: 12.5px; }
+  .people-table th, .people-table td { padding: 6px 8px; }
+  .people-table th { white-space: nowrap; }
+  .people-table tbody tr { cursor: pointer; }
+  .people-table tbody tr:hover { background: var(--accent-tint); }
+  .people-table tbody tr:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .people-sort {
+    font: inherit; font-size: 10.5px; font-weight: 500; letter-spacing: 0.06em;
+    text-transform: uppercase; color: var(--muted); background: none; border: 0; padding: 0;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+  }
+  .people-sort.is-on { color: var(--ink); font-weight: 700; }
+  .people-sort-mark { font-size: 8px; width: 8px; }
+  .people-name { font-weight: 600; }
+  .people-yes { color: var(--success); font-weight: 600; }
+  .people-no { color: var(--muted); }
+  .people-gear { white-space: nowrap; }
+  .people-tick {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 18px; height: 18px; padding: 0 3px; margin-right: 3px;
+    border-radius: 4px; border: 1px solid var(--line); color: var(--muted);
+    font-size: 10px; font-weight: 700;
+  }
+  .people-tick.is-on { background: var(--success-tint); color: var(--success); border-color: transparent; }
+  .people-flags { display: flex; flex-wrap: wrap; gap: 4px; }
+  .people-photo-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px;
+  }
+  .people-photo-card {
+    position: relative; display: block; width: 100%; aspect-ratio: 3 / 4; padding: 0;
+    border: 0; border-radius: 12px; overflow: hidden; cursor: pointer;
+    background: #f6f6f6; font: inherit; color: #fff; text-align: left;
+  }
+  .people-photo-card:hover { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .people-photo-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .people-photo-frame { position: absolute; inset: 0; }
+  .people-photo-frame .duplex-placeholder,
+  .people-photo-frame .duplex-photo { border-radius: 0; border: 0; }
+  .people-photo-name {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 1;
+    padding: 36px 12px 12px;
+    background: linear-gradient(transparent, rgba(0, 0, 0, 0.72));
+    font-size: 16px; font-weight: 600; line-height: 1.2; color: #fff;
+  }
+  @media (max-width: 520px) {
+    .people-view-switch { display: none; }
+    .people-view-cycle { display: inline-flex; }
+    .people-photo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .people-photo-name { font-size: 13px; padding: 24px 8px 8px; }
+  }
+  @media (max-width: 360px) {
+    .people-view-cycle { display: none; }
+  }
+
   /* ---------- Staff approvals ---------- */
   .staff-controls { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; align-items: center; }
   .staff-role-mini { width: auto; padding: 4px 8px; font-size: 12.5px; height: 30px; }
@@ -1143,6 +1217,8 @@
     .screen-tab-other .lanyard-list,
     .screen-other .lanyard-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
     .screen-tab-people #peopleSearch { max-width: 560px; font-size: 16px; }
+    .screen-tab-people .people-toolbar { max-width: 960px; }
+    .screen-tab-people .people-photo-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
     .screen-tab-settings > .card { max-width: 760px; }
 
     /* Dashboard: stats across the top, panels side by side */
@@ -3066,7 +3142,7 @@
 
       var r = {
         id: id,
-        photo: "https://randomuser.me/api/portraits/" + (female ? "women" : "men") + "/" + ((i * 7) % 90) + ".jpg",
+        photo: (i % 7 === 0) ? null : "https://randomuser.me/api/portraits/" + (female ? "women" : "men") + "/" + ((i * 7) % 90) + ".jpg",
         name: name,
         ward: unit[0],
         stake: unit[1],
@@ -3079,7 +3155,8 @@
         lostAt: null,
         needsPickup: needsPickup,
         pickupTime: needsPickup ? pick(PICKUPS) : null,
-        team: TEAMS[(i - 1) % TEAMS.length]
+        team: TEAMS[(i - 1) % TEAMS.length],
+        ticket: ["On-site", "Off-site", "Waitlist"][(i - 1) % 3]
       };
       r.college = chance(0.82) ? pick(["Cromwell", "St John's", "Women's"]) : "";
       r.room = r.college ? String(10 + Math.floor(rand() * 340)) : "";
@@ -3109,6 +3186,8 @@
       if (r.needsPickup && chance(0.2)) r.issues.push({ type: "Airport pickup", note: "Airport pickup says Yes but no pickup time." });
       if (chance(0.04)) r.issues.push({ type: "Room", note: "On-site ticket but no room yet." });
       r.flagged = r.issues.some(function (x) { return x.manual; });
+      if (dietary && /allergy/i.test(dietary)) r.allergy = dietary;
+      if (dietary === "Nut allergy") r.medical = true;
       // Checked in = every item on the check-in list is done. A few people are part-way through.
       r.packGiven = checkedIn || chance(0.1);
       r.packGivenAt = r.packGiven ? (r.checkedInAt || "9:50 AM") : null;
@@ -3155,6 +3234,14 @@
       staffUnlocked: true,
       peopleSearch: "",
       peopleFilters: emptyPeopleFilters(),
+      peopleView: (function () {
+        try {
+          var savedView = localStorage.getItem("qrPeopleView");
+          if (savedView === "table" || savedView === "photo" || savedView === "pills") return savedView;
+        } catch (e) { /* pills */ }
+        return "pills";
+      })(),
+      peopleSort: { key: "", dir: 1 },   // table view only; not saved
       filterOpen: false,       // People tab: filter column (laptop) / sheet (phone) open
       printSearch: "",
       selected: new Set(),
@@ -3625,6 +3712,162 @@
       '<div class="filter-panel-foot"><button class="btn btn-primary btn-block" data-action="toggleFilterPanel" type="button">Show ' + fmtNum(shownCount) + ' ' + (shownCount === 1 ? 'person' : 'people') + '</button></div>' +
     '</aside>';
   }
+  // ---------- People display (pills / table / photo) ----------
+  // Same filtered list, three layouts. The choice is remembered on this browser.
+  var PEOPLE_VIEW_ORDER = ["pills", "table", "photo"];
+  var PEOPLE_VIEW_LABEL = { pills: "Pills", table: "Table", photo: "Photo" };
+  function currentPeopleView() {
+    // The switch is hidden under 360px, so always draw pills there. The saved
+    // choice comes back as soon as the screen is wide enough to show the button.
+    try {
+      if (window.matchMedia("(max-width: 360px)").matches) return "pills";
+    } catch (e) { /* use the saved view */ }
+    return view.peopleView === "table" || view.peopleView === "photo" ? view.peopleView : "pills";
+  }
+  function peopleViewSwitchHtml() {
+    var cur = currentPeopleView();
+    var next = PEOPLE_VIEW_ORDER[(PEOPLE_VIEW_ORDER.indexOf(cur) + 1) % PEOPLE_VIEW_ORDER.length];
+    var seg = PEOPLE_VIEW_ORDER.map(function (id) {
+      var on = id === cur;
+      return '<button class="people-view-btn' + (on ? " is-on" : "") + '" data-action="setPeopleView" data-view="' + id + '" type="button" aria-pressed="' + (on ? "true" : "false") + '">' + PEOPLE_VIEW_LABEL[id] + "</button>";
+    }).join("");
+    return '<div class="people-view-switch" role="group" aria-label="Display">' + seg + "</div>" +
+      '<button class="btn people-view-cycle" data-action="setPeopleView" data-view="' + next + '" type="button" aria-label="Display: ' + PEOPLE_VIEW_LABEL[cur] + ". Show " + PEOPLE_VIEW_LABEL[next] + ' instead.">' + PEOPLE_VIEW_LABEL[cur] + "</button>";
+  }
+  function personTicket(r) {
+    if (r && r.ticket != null && String(r.ticket).trim()) return String(r.ticket).trim();
+    var fromSheet = detailOf(r, /^ticket$/i);
+    return fromSheet ? String(fromSheet).trim() : "";
+  }
+  // "No" when the phone already has a "Form not filled" flag (or an explicit formDone).
+  // Otherwise the form isn't outstanding, so the desk reads it as done.
+  function personFormDone(r) {
+    if (!r) return true;
+    if (r.formDone === false || r.formDone === true) return r.formDone;
+    if (typeof r.formDone === "string") {
+      var raw = r.formDone.trim();
+      if (/^(n|no|not)/i.test(raw)) return false;
+      if (/^(y|yes|done|complete)/i.test(raw)) return true;
+    }
+    var issues = r.issues || [];
+    for (var i = 0; i < issues.length; i++) {
+      if (issues[i] && issues[i].type === "Form not filled") return false;
+    }
+    var fromSheet = detailOf(r, /^form/i);
+    if (fromSheet && /not filled|incomplete|^no$/i.test(String(fromSheet))) return false;
+    return true;
+  }
+  function collegeRoomText(r) {
+    var c = String((r && r.college) || "").trim();
+    var room = String((r && r.room) || "").trim();
+    if (c && room) return c + " " + room;
+    return c || room;
+  }
+  function peopleFlagCount(r) {
+    var n = (r.lost ? 1 : 0) + (r.allergy ? 1 : 0) + (r.medical ? 1 : 0) + (r.dietary ? 1 : 0) + (r.walkin ? 1 : 0);
+    return n + ((r.issues && r.issues.length) || 0);
+  }
+  function cmpPeopleText(a, b) {
+    var as = String(a || ""), bs = String(b || "");
+    if (!as && !bs) return 0;
+    if (!as) return 1;
+    if (!bs) return -1;
+    as = as.toLowerCase(); bs = bs.toLowerCase();
+    if (as < bs) return -1;
+    if (as > bs) return 1;
+    return 0;
+  }
+  function comparePeople(a, b, key) {
+    if (key === "id") return cmpPeopleText(a.id, b.id);
+    if (key === "name") return cmpPeopleText(a.name, b.name);
+    if (key === "ticket") return cmpPeopleText(personTicket(a), personTicket(b));
+    if (key === "ward") return cmpPeopleText(a.ward, b.ward);
+    if (key === "team") return cmpPeopleText(a.team, b.team);
+    if (key === "stay") return cmpPeopleText(collegeRoomText(a), collegeRoomText(b));
+    if (key === "form") return (personFormDone(a) ? 1 : 0) - (personFormDone(b) ? 1 : 0);
+    if (key === "in") return (a.checkedIn ? 1 : 0) - (b.checkedIn ? 1 : 0);
+    if (key === "gear") return ((a.packGiven ? 1 : 0) + (a.shirtGiven ? 1 : 0)) - ((b.packGiven ? 1 : 0) + (b.shirtGiven ? 1 : 0));
+    if (key === "flags") return peopleFlagCount(a) - peopleFlagCount(b);
+    return 0;
+  }
+  function sortPeopleList(list) {
+    var key = view.peopleSort && view.peopleSort.key;
+    if (!key) return list.slice();
+    var dir = view.peopleSort.dir === -1 ? -1 : 1;
+    return list.map(function (r, i) { return { r: r, i: i }; }).sort(function (a, b) {
+      var c = comparePeople(a.r, b.r, key);
+      return c ? c * dir : a.i - b.i;
+    }).map(function (x) { return x.r; });
+  }
+  function peopleTh(key, label) {
+    var on = view.peopleSort && view.peopleSort.key === key;
+    var dir = on && view.peopleSort.dir === -1 ? "descending" : "ascending";
+    var mark = on ? (view.peopleSort.dir === -1 ? "\u25BC" : "\u25B2") : "";
+    return '<th aria-sort="' + (on ? dir : "none") + '"><button class="people-sort' + (on ? " is-on" : "") + '" data-action="sortPeople" data-key="' + key + '" type="button">' +
+      label + '<span class="people-sort-mark" aria-hidden="true">' + mark + "</span></button></th>";
+  }
+  function peopleTick(on, letter, title) {
+    return '<span class="people-tick' + (on ? " is-on" : "") + '" title="' + esc(title) + '">' + letter + "</span>";
+  }
+  function peopleFlagHtml(r) {
+    var bits = [];
+    if (r.lost) bits.push('<span class="pill pill-critical pill-sm">Lost</span>');
+    if (r.allergy) bits.push('<span class="pill pill-critical pill-sm" title="' + esc(r.allergy) + '">Allergy</span>');
+    if (r.medical) bits.push('<span class="pill pill-critical pill-sm">Medical</span>');
+    if (r.dietary) bits.push('<span class="pill pill-warning pill-sm" title="' + esc(r.dietary) + '">Diet</span>');
+    if (r.walkin) bits.push('<span class="pill pill-walkin pill-sm">Walk-in</span>');
+    var seen = {};
+    (r.issues || []).forEach(function (it) {
+      var t = it && it.type;
+      if (!t || t === "Form not filled" || seen[t]) return;
+      seen[t] = true;
+      bits.push('<span class="pill pill-neutral pill-sm">' + esc(t) + "</span>");
+    });
+    return bits.length ? '<span class="people-flags">' + bits.join("") + "</span>" : '<span class="cell-muted">\u2014</span>';
+  }
+  function dashCell(text) {
+    return text ? esc(text) : '<span class="cell-muted">\u2014</span>';
+  }
+  function peopleTableHtml(list) {
+    var head = "<tr>" +
+      peopleTh("id", "QR ID") + peopleTh("name", "Name") + peopleTh("ticket", "Ticket") +
+      peopleTh("ward", "Ward") + peopleTh("team", "Team") + peopleTh("stay", "College / room") +
+      peopleTh("form", "Form") + peopleTh("in", "In") + peopleTh("gear", "Pack / shirt") +
+      peopleTh("flags", "Flags") + "</tr>";
+    var body = list.map(function (r) {
+      var formYes = personFormDone(r);
+      return '<tr data-action="scan" data-id="' + esc(r.id) + '" tabindex="0" role="button" aria-label="Open ' + esc(r.name) + '">' +
+        '<td class="mono cell-id">' + esc(r.id) + "</td>" +
+        '<td class="people-name">' + esc(r.name) + "</td>" +
+        "<td>" + dashCell(personTicket(r)) + "</td>" +
+        "<td>" + dashCell(r.ward) + "</td>" +
+        "<td>" + dashCell(r.team) + "</td>" +
+        "<td>" + dashCell(collegeRoomText(r)) + "</td>" +
+        '<td class="' + (formYes ? "people-yes" : "people-no") + '">' + (formYes ? "Yes" : "No") + "</td>" +
+        '<td class="' + (r.checkedIn ? "people-yes" : "people-no") + '">' + (r.checkedIn ? "Yes" : "No") + "</td>" +
+        '<td class="people-gear">' + peopleTick(r.packGiven, "P", "Pack " + (r.packGiven ? "given" : "not given")) +
+          peopleTick(r.shirtGiven, "S", "Shirt " + (r.shirtGiven ? "given" : "not given")) + "</td>" +
+        "<td>" + peopleFlagHtml(r) + "</td>" +
+      "</tr>";
+    }).join("");
+    return '<div class="people-table-wrap table-scroll"><table class="people-table"><thead>' + head + "</thead><tbody>" + body + "</tbody></table></div>";
+  }
+  function peoplePhotoCard(r) {
+    var img = r.photo
+      ? '<img class="duplex-photo" src="' + esc(r.photo) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-photo-id="' + esc(r.id) + '">'
+      : "";
+    return '<button class="people-photo-card" data-action="scan" data-id="' + esc(r.id) + '" type="button">' +
+      '<span class="people-photo-frame">' +
+        '<span class="duplex-placeholder" aria-hidden="true"><span class="duplex-initials">' + esc(initialsOf(r.name)) + "</span></span>" +
+        img +
+      "</span>" +
+      '<span class="people-photo-name">' + esc(r.name) + "</span>" +
+    "</button>";
+  }
+  function peoplePhotoGrid(list) {
+    return '<div class="people-photo-grid">' + list.map(peoplePhotoCard).join("") + "</div>";
+  }
+
   function keepPeopleScroll(fn) {
     var sc = document.getElementById("screen");
     var top = sc ? sc.scrollTop : 0;
@@ -5969,12 +6212,19 @@
         '</button>';
       };
       // Long lists are capped so typing stays quick on a phone; searching narrows them.
+      // Table and photo use this same capped, filtered list.
+      var mode = currentPeopleView();
       var PEOPLE_CAP = 200;
       var shownPeople = presults.slice(0, PEOPLE_CAP);
-      var prows = presults.length
-        ? shownPeople.map(function (r) { return personRow(r); }).join("") +
-          (presults.length > PEOPLE_CAP ? '<div class="empty-note">Showing ' + PEOPLE_CAP + ' of ' + presults.length + ' &mdash; type a name, ward or phone number to narrow it down.</div>' : '')
-        : '<div class="empty-note">' + (nFilters && !pterm ? 'No one matches these filters.' : 'No one on this phone matches &ldquo;' + esc(view.peopleSearch) + '&rdquo;' + (nFilters ? ' with these filters' : '') + '.') + '</div>';
+      var capNote = presults.length > PEOPLE_CAP
+        ? '<div class="empty-note">Showing ' + PEOPLE_CAP + ' of ' + presults.length + ' &mdash; type a name, ward or phone number to narrow it down.</div>'
+        : '';
+      var emptyNote = '<div class="empty-note">' + (nFilters && !pterm ? 'No one matches these filters.' : 'No one on this phone matches &ldquo;' + esc(view.peopleSearch) + '&rdquo;' + (nFilters ? ' with these filters' : '') + '.') + '</div>';
+      var listHtml;
+      if (!presults.length) listHtml = (mode === "pills" ? '<div class="lanyard-list">' + emptyNote + '</div>' : emptyNote);
+      else if (mode === "table") listHtml = peopleTableHtml(sortPeopleList(shownPeople)) + capNote;
+      else if (mode === "photo") listHtml = peoplePhotoGrid(shownPeople) + capNote;
+      else listHtml = '<div class="lanyard-list">' + shownPeople.map(function (r) { return personRow(r); }).join("") + capNote + '</div>';
 
       // Phone / email matches come from the Sheet (those aren't kept on every phone).
       var rs = remoteSearch;
@@ -5986,15 +6236,15 @@
         if (rs.status === "loading") remoteHtml = '<div class="empty-note">Searching the Sheet for phone numbers and emails&hellip;</div>';
         else if (rs.status) remoteHtml = '<div class="empty-note">' + esc(rs.status) + '</div>';
         else if (extra.length) {
-          remoteHtml = '<div class="task-head" style="margin-top:6px"><span>Matched in the Sheet</span><span class="mono">' + extra.length + '</span></div>' +
-            '<div class="lanyard-list">' + extra.map(function (x) {
-              var local = byId(state.registrants, x.id) || mapServerRegistrant(x);
-              return personRow(local, "matched " + x.matchedOn);
-            }).join("") + '</div>';
+          var remotePeople = extra.map(function (x) { return byId(state.registrants, x.id) || mapServerRegistrant(x); });
+          var remoteBody = mode === "table" ? peopleTableHtml(remotePeople)
+            : mode === "photo" ? peoplePhotoGrid(remotePeople)
+            : '<div class="lanyard-list">' + extra.map(function (x, i) { return personRow(remotePeople[i], "matched " + x.matchedOn); }).join("") + '</div>';
+          remoteHtml = '<div class="task-head" style="margin-top:6px"><span>Matched in the Sheet</span><span class="mono">' + extra.length + '</span></div>' + remoteBody;
         }
       }
 
-      if (!presults.length && remoteHtml && remoteHtml.indexOf("Matched in the Sheet") !== -1) prows = "";
+      if (!presults.length && remoteHtml && remoteHtml.indexOf("Matched in the Sheet") !== -1) listHtml = "";
 
       el.innerHTML =
         '<div class="people-layout' + (view.filterOpen ? ' has-filters' : '') + '">' +
@@ -6002,6 +6252,7 @@
             '<h2 class="screen-title">People</h2>' +
             '<div class="people-toolbar">' +
               '<input class="text-input" id="peopleSearch" type="search" inputmode="search" placeholder="Name, ward, stake, phone or email" value="' + esc(view.peopleSearch) + '">' +
+              peopleViewSwitchHtml() +
               '<button class="btn filter-btn' + (view.filterOpen || nFilters ? ' is-on' : '') + '" data-action="toggleFilterPanel" type="button" aria-expanded="' + !!view.filterOpen + '">' +
                 '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18"/><path d="M7 12h10"/><path d="M10 19h4"/></svg>' +
                 'Filters' + (nFilters ? ' <span class="filter-btn-count">' + nFilters + '</span>' : '') +
@@ -6010,7 +6261,7 @@
             filterChipsHtml(pf) +
             ((pterm || nFilters) ? '<div class="people-count">Showing ' + fmtNum(presults.length) + ' of ' + fmtNum(state.registrants.length) + '</div>' : '') +
             remoteHtml +
-            '<div class="lanyard-list">' + prows + '</div>' +
+            listHtml +
           '</div>' +
           (view.filterOpen ? filterPanelHtml(pf, searchPool, presults.length) : '') +
         '</div>';
@@ -6783,6 +7034,22 @@
       if (action === "scan") scan(t.getAttribute("data-id"));
       else if (action === "dismissLost") dismissLostAlert(t.getAttribute("data-id"));
       else if (action === "toggleFilterPanel") keepPeopleScroll(function () { view.filterOpen = !view.filterOpen; });
+      else if (action === "setPeopleView") {
+        var nextView = t.getAttribute("data-view");
+        if (nextView !== "pills" && nextView !== "table" && nextView !== "photo") return;
+        if (nextView === currentPeopleView()) return;
+        view.peopleView = nextView;
+        try { localStorage.setItem("qrPeopleView", nextView); } catch (e) { /* fine */ }
+        keepPeopleScroll(function () {});
+      }
+      else if (action === "sortPeople") {
+        var sortKey = t.getAttribute("data-key");
+        keepPeopleScroll(function () {
+          if (!view.peopleSort) view.peopleSort = { key: "", dir: 1 };
+          if (view.peopleSort.key === sortKey) view.peopleSort.dir = view.peopleSort.dir === 1 ? -1 : 1;
+          else { view.peopleSort.key = sortKey; view.peopleSort.dir = 1; }
+        });
+      }
       else if (action === "setFilter") keepPeopleScroll(function () { view.peopleFilters[t.getAttribute("data-key")] = t.getAttribute("data-value"); });
       else if (action === "toggleFilterFlag") keepPeopleScroll(function () { var fk = t.getAttribute("data-key"); view.peopleFilters[fk] = !view.peopleFilters[fk]; });
       else if (action === "clearFilters") keepPeopleScroll(function () { view.peopleFilters = emptyPeopleFilters(); });
@@ -6930,7 +7197,20 @@
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape" && view.photoView) { view.photoView = null; render(); return; }
     if (e.target && e.target.id === "settingsUrlInput" && e.key === "Enter") connectBackend();
+    if ((e.key === "Enter" || e.key === " ") && e.target && e.target.tagName === "TR" && e.target.getAttribute("data-action") === "scan") {
+      e.preventDefault();
+      scan(e.target.getAttribute("data-id"));
+    }
   });
+
+  try {
+    var narrowPeople = window.matchMedia("(max-width: 360px)");
+    var onNarrowPeople = function () {
+      if (view.screen === "tab" && view.activeTab === "people") render();
+    };
+    if (narrowPeople.addEventListener) narrowPeople.addEventListener("change", onNarrowPeople);
+    else if (narrowPeople.addListener) narrowPeople.addListener(onNarrowPeople);
+  } catch (e) { /* fine */ }
 
   // ---------- init ----------
   render();
