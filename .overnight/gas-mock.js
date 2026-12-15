@@ -1,6 +1,6 @@
 // Minimal in-memory stand-in for the Apps Script services the backend uses, so the .gs files
 // can be exercised in node. Usage: const gas = require('./gas-mock'); const g = gas.load(); g.doGet(...)
-// Not a full emulation: just enough for Code/Walkin/Problems/Staff/Live/Import.
+// Not a full emulation: just enough for Code/Walkin/Problems/Staff/Live/Import/Register.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -90,11 +90,15 @@ function formatDate(d, tz, fmt) {
 
 function load(tabs, extraSpreadsheets, opts) {
   opts = opts || {};
+  const crypto = require('crypto');
   const lockState = { held: false, trace: opts.trace || null };
   const ss = makeSpreadsheet(tabs, lockState);
   const others = extraSpreadsheets || {};
   const props = {};
   const cache = {};
+  const photos = [];
+  const fileUrl = opts.photoUrl || 'https://drive.google.com/file/d/FAKEFAKEFAKEFAKEFAKEFAKE/view';
+  const webAppUrl = opts.webAppUrl || 'https://script.google.com/macros/s/TEST/exec';
   const ctx = {
     console,
     SpreadsheetApp: {
@@ -121,18 +125,31 @@ function load(tabs, extraSpreadsheets, opts) {
       formatDate,
       base64Decode: s => Array.from(Buffer.from(s, 'base64')),
       base64Encode: b => Buffer.from(b).toString('base64'),
+      computeDigest: (alg, value) => Array.from(crypto.createHash('sha256').update(String(value), 'utf8').digest()),
+      computeHmacSha256Signature: (value, key) => Array.from(crypto.createHmac('sha256', String(key)).update(String(value), 'utf8').digest()),
+      DigestAlgorithm: { SHA_256: 'SHA-256' },
+      getUuid: () => crypto.randomUUID(),
       newBlob: () => ({})
     },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ _text: t, setMimeType() { return this; } }) },
-    DriveApp: { getFoldersByName: () => ({ hasNext: () => false }), createFolder: () => ({ createFile: () => ({ getUrl: () => 'https://drive.google.com/file/d/FAKEFAKEFAKEFAKEFAKEFAKE/view' }) }) },
-    ScriptApp: { getProjectTriggers: () => [], newTrigger: () => ({ timeBased: () => ({ everyMinutes: () => ({ create: () => ({}) }) }) }), deleteTrigger: () => {} }
+    DriveApp: {
+      getFoldersByName: () => ({ hasNext: () => false }),
+      createFolder: () => ({ createFile: () => { photos.push(1); return { getUrl: () => fileUrl }; } }),
+      getRootFolder: () => ({ getName: () => 'root' })
+    },
+    ScriptApp: {
+      getService: () => ({ getUrl: () => webAppUrl }),
+      getProjectTriggers: () => [],
+      newTrigger: () => ({ timeBased: () => ({ everyMinutes: () => ({ create: () => ({}) }) }) }),
+      deleteTrigger: () => {}
+    }
   };
   vm.createContext(ctx);
   const dir = opts.scriptDir || path.join(__dirname, '..', 'apps-script');
   fs.readdirSync(dir).filter(f => f.endsWith('.gs')).sort().forEach(f => {
     vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f });
   });
-  ctx._ss = ss; ctx._props = props; ctx._cache = cache;
+  ctx._ss = ss; ctx._props = props; ctx._cache = cache; ctx._photos = photos;
   ctx.get = (params) => JSON.parse(ctx.doGet({ parameter: params || {} })._text);
   ctx.post = (body) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } })._text);
   return ctx;

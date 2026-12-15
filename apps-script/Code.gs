@@ -205,6 +205,10 @@ function rowToRegistrant_(row, map) {
     shirtGiven: map['Shirt Given'] ? yes(row[map['Shirt Given'] - 1]) : false,
     shirtGivenAt: map['Shirt Given At'] ? asAppTime_(row[map['Shirt Given At'] - 1]) : null,
     walkin: map['Walk-in'] ? yes(row[map['Walk-in'] - 1]) : false,
+    // Form Done is a source column on the master. Missing column means "don't block check-in"
+    // (a sheet that never had the column isn't a room full of unregistered people).
+    formDone: map['Form Done'] ? isYes_(g('Form Done')) : true,
+    needsReprint: map['Needs Reprint'] ? isYes_(g('Needs Reprint')) : false,
     phone: phoneText_(g('Phone')),
     flagged: fu.flagged,
     flagNote: fu.flagNote || null,
@@ -370,8 +374,11 @@ function isAdminDevice_(deviceId) {
 
 function doGet(e) {
   try {
-    if (!keyOk_(e.parameter.key)) return jsonOut_({ ok: false, error: 'locked' });
     var action = (e.parameter.action || 'list');
+    // Public registration lookup. The key here is the per-person HMAC, not ACCESS_CODE.
+    // Checked before the staff lock so a missing access code can't read this as "locked".
+    if (action === 'regInfo') return jsonOut_(regInfo_(e.parameter));
+    if (!keyOk_(e.parameter.key)) return jsonOut_({ ok: false, error: 'locked' });
     // Approvals (Staff.gs): only staffStatus works before an Admin has approved this phone.
     if (action === 'staffStatus') return jsonOut_(staffStatus_(e.parameter));
     var blocked = accessError_(e.parameter.deviceId);
@@ -405,6 +412,8 @@ function doGet(e) {
     if (action === 'problems') return jsonOut_(listProblems_());   // Problems.gs
     if (action === 'staff') return jsonOut_(listStaff_());         // Staff.gs
     if (action === 'heartbeat') return jsonOut_(staffHeartbeat_(e.parameter));   // Staff.gs
+    if (action === 'regLink') return jsonOut_(regLink_(e.parameter));           // Register.gs
+    if (action === 'regWatch') return jsonOut_(regWatch_(e.parameter));         // Register.gs
     return jsonOut_({ ok: false, error: 'Unknown action: ' + action });
   } catch (err) {
     return jsonOut_({ ok: false, error: String(err) });
@@ -419,6 +428,9 @@ function doPost(e) {
     return jsonOut_({ ok: false, error: 'Bad JSON body: ' + parseErr });
   }
   try {
+    // Public registration. Same HMAC as regInfo; no ACCESS_CODE and no staff approval.
+    if (body.action === 'regInfo') return jsonOut_(regInfo_(body));
+    if (body.action === 'regSubmit') return jsonOut_(regSubmit_(body));
     if (!keyOk_(body.key)) return jsonOut_({ ok: false, error: 'locked' });
     // Approvals (Staff.gs): a phone that isn't approved can only sign up (registerStaff).
     if (body.action !== 'registerStaff') {
@@ -576,6 +588,12 @@ function applyOneRow_(sh, map, rowNum, row, body) {
     var justIn = syncCheckedInFromTasks_(sh, map, rowNum, row, body);
     return { ok: true, justCheckedIn: !!justIn };
   }
+
+  // Person screen "Mark reprint done". Printing clears the same flag in markPrinted.
+  if (action === 'clearReprint') {
+    if (map['Needs Reprint']) putCell_(sh, map, rowNum, row, 'Needs Reprint', 'No');
+    return { ok: true };
+  }
   return { ok: false, error: 'Unknown action: ' + action };
 }
 
@@ -648,6 +666,21 @@ function postBulk_(body) {
       if (changed) {
         sh.getRange(2, pCol, pVals.length, 1).setValues(pVals);
         sh.getRange(2, paCol, paVals.length, 1).setNumberFormat('@').setValues(paVals);
+      }
+      // A lanyard printed from the reprint list (or the person-screen button) is done.
+      // Only write the column when one of these cards was actually flagged, so a normal
+      // print of people who don't need a reprint stays two writes.
+      if (map['Needs Reprint'] && changed) {
+        var nrCol = map['Needs Reprint'];
+        var nrNow = sh.getRange(2, nrCol, nM, 1).getValues();
+        var nrVals = [];
+        var nrChanged = 0;
+        for (var nr = 0; nr < nM; nr++) {
+          if (wanted[String(qrVals[nr][0]).trim()] && isYes_(nrNow[nr][0])) {
+            nrVals.push(['No']); nrChanged++;
+          } else nrVals.push([nrNow[nr][0]]);
+        }
+        if (nrChanged) sh.getRange(2, nrCol, nrVals.length, 1).setValues(nrVals);
       }
       return { ok: true, printed: ids };
     }
@@ -724,7 +757,7 @@ function handlePost_(body) {
     });
     return commitWrite_(body, walked);
   }
-  if (action === 'checkin' || action === 'uncheckin' || action === 'setLost' || action === 'toggleLost' || action === 'markPickedUp' || action === 'markTask') {
+  if (action === 'checkin' || action === 'uncheckin' || action === 'setLost' || action === 'toggleLost' || action === 'markPickedUp' || action === 'markTask' || action === 'clearReprint') {
     return postOneRow_(body);
   }
   if (action === 'markPrinted' || action === 'resetPrinted' || action === 'resetCheckins') return postBulk_(body);
@@ -736,7 +769,7 @@ function handlePost_(body) {
 // Columns the app writes to. Any that are missing get added to the right of the Registrants tab.
 var EXTRA_COLUMNS = ['Team', 'QR Printed', 'QR Printed At', 'Checked In', 'Checked In At', 'Lost', 'Lost At',
   'Photo URL', 'Picked Up', 'Picked Up At', 'Pack Given', 'Pack Given At', 'Shirt Given', 'Shirt Given At',
-  'Checked In By', 'Lost By', 'Pack Given By', 'Shirt Given By', 'Picked Up By'];
+  'Checked In By', 'Lost By', 'Pack Given By', 'Shirt Given By', 'Picked Up By', 'Needs Reprint'];
 // Columns that are never sent to phones (government-style ID images etc.). Edit to suit.
 var HIDE_COLUMNS = [/id photo/i, /passport/i, /licen[cs]e/i, /^please attach a clear/i];
 

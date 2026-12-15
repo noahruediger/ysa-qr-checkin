@@ -14,7 +14,7 @@ GitHub Pages serves the phone app from `main`. The Apps Script web app is a sepa
 
 ## 1. Deploy the latest Apps Script
 
-- [ ] Extensions → Apps Script on the **master** sheet. Replace `Code.gs`, `Walkin.gs`, `Problems.gs`, `Staff.gs`, `Live.gs`, `Log.gs`, `Import.gs` and `Admin.gs` with the copies in `apps-script/`. Save. Leave Import installed but do not run it.
+- [ ] Extensions → Apps Script on the **master** sheet. Replace `Code.gs`, `Walkin.gs`, `Register.gs`, `Problems.gs`, `Staff.gs`, `Live.gs`, `Log.gs`, `Import.gs` and `Admin.gs` with the copies in `apps-script/`. Add `Register.gs` if it is not there yet (+ next to Files → Script, name it `Register`). Save. Leave Import installed but do not run it. `REG_SECRET` is created on the first on-the-day registration link; do not put it in the repo.
 - [ ] Project Settings → time zone **Australia/Brisbane**. Same for the spreadsheet (File → Settings).
 - [ ] Deploy → Manage deployments → Edit (the existing web app) → **New version** → Deploy. The /exec URL stays the same. Phones that already have that URL keep working.
 - [ ] Confirm Script Properties do **not** have a trigger calling `syncFromForm`. If `installSyncTrigger` was ever run, run `removeSyncTrigger` once.

@@ -10,10 +10,11 @@
  *
  * When you change sw.js itself, bump VERSION so phones replace the old cache.
  */
-var VERSION = 'qr-checkin-v1';
+var VERSION = 'qr-checkin-v2';
 var SHELL = [
   './',
   './index.html',
+  './register.html',
   './manifest.webmanifest',
   './vendor/qrious.min.js',
   './vendor/jsQR.js',
@@ -82,9 +83,14 @@ self.addEventListener('fetch', function (event) {
   if (req.method !== 'GET') return;
   var url = new URL(req.url);
   if (isApi(url)) return;                                   // live data: never cached
-  if (req.mode === 'navigate') { event.respondWith(networkFirst(req, './index.html')); return; }
+  if (req.mode === 'navigate') {
+    var shellKey = /register\.html$/i.test(url.pathname) ? './register.html' : './index.html';
+    event.respondWith(networkFirst(req, shellKey));
+    return;
+  }
   if (isFont(url)) { event.respondWith(cacheFirst(req)); return; }
   if (url.origin === self.location.origin) {
+    if (/register\.html$/i.test(url.pathname)) { event.respondWith(networkFirst(req, './register.html')); return; }
     if (/\/index\.html$|\/$/.test(url.pathname)) { event.respondWith(networkFirst(req, './index.html')); return; }
     event.respondWith(cacheFirst(req));
   }

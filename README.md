@@ -5,7 +5,8 @@ A phone-first check-in app for the Brisbane YSA Convention (starts 31 Dec 2026, 
 - `index.html` — the app (one file, runs in any phone or laptop browser)
 - `sw.js`, `manifest.webmanifest`, `icons/`, `vendor/` — make it installable and let it open with no signal (see **Offline and installing**)
 - `apps-script/Code.gs` — the backend that connects the app to the Google Sheet
-- `apps-script/Walkin.gs`, `Problems.gs`, `Staff.gs`, `Live.gs`, `Log.gs`, `Import.gs`, `Admin.gs` — walk-in sign-ups, problem reports, the staff access list, live updates and lost alerts, the audit log, importing from the registration form, and one-off admin tools (add them all next to Code.gs)
+- `register.html` — the page an attendee opens on their own phone when they have a lanyard but never filled in the form
+- `apps-script/Walkin.gs`, `Register.gs`, `Problems.gs`, `Staff.gs`, `Live.gs`, `Log.gs`, `Import.gs`, `Admin.gs` — walk-in sign-ups, on-the-day self-registration, problem reports, the staff access list, live updates and lost alerts, the audit log, importing from the registration form, and one-off admin tools (add them all next to Code.gs)
 - `CONVENTION-CHECKUP.md` — the to-do list before the convention
 
 Without a backend connected, the app runs on built-in demo data.
@@ -40,7 +41,7 @@ Any app column that's missing (`QR Printed`, `Checked In`, `Lost`, `Team`, `Phot
 ### 2. Add the Apps Script
 
 1. In the Sheet, go to **Extensions → Apps Script**.
-2. Delete what's in `Code.gs` and paste in the contents of `apps-script/Code.gs` from this repo. Then add the other script files (+ next to Files > Script) named `Walkin`, `Problems`, `Staff`, `Live`, `Log`, `Import` and `Admin`, and paste in the matching files. Save.
+2. Delete what's in `Code.gs` and paste in the contents of `apps-script/Code.gs` from this repo. Then add the other script files (+ next to Files > Script) named `Walkin`, `Register`, `Problems`, `Staff`, `Live`, `Log`, `Import` and `Admin`, and paste in the matching files. Save.
 3. Set the time zone under **Project Settings** to **Australia/Brisbane** so timestamps are right (and the Sheet itself under File → Settings). After updating these script files, use **Deploy → Manage deployments → Edit → New version**.
 
 ### 3. Deploy it as a web app
@@ -106,6 +107,44 @@ Four **double-sided** layouts print the same 82 × 130 mm cards, four to an A4 s
 - **Double-sided · centred, cut lines** — no gap, the block centred both ways (the back stays centred), with the same full cut lines on the front only.
 
 5 mm is the corner inset because office printers usually cannot print the outer 4–5 mm. In the browser print dialog turn off headers and footers, turn on background graphics, and Save as PDF. At the kiosk: **double-sided, flip on long edge, A4, 100% / actual size** (not “fit to page”). Officeworks allows 80 gsm A4 or A3, a PDF up to 50 MB, and no password.
+
+## On-the-day registration
+
+For someone who already has a lanyard (their QR ID is on the Registrants tab, like `YSA-1042`) but never filled in the form (`Form Done` is not `Yes`). This is not the walk-in flow. Walk-ins still use blank cards.
+
+1. Staff scan the lanyard. The check-in screen turns red/amber: **Never registered: missing info**, and does not show the normal check-in list.
+2. The same screen shows a QR code and a copyable link. The phone gets that link from the Sheet (`action=regLink`), which still requires the staff access code and an approved phone.
+3. The attendee opens the link on their own phone (`register.html`). That page does not ask for the staff access code. It asks for mobile number, emergency contact name, emergency contact phone, allergies/dietary needs, medical info, and a selfie (front camera).
+4. While the QR is on the staff screen, the phone checks every few seconds. When the form is saved it turns green, shows their photo, and the normal check-in list appears.
+5. Saving the form sets `Needs Reprint` to `Yes`, because the lanyard was printed before the photo existed. **Print → Needs reprint** lists those people and works with every print layout. The person screen has **Reprint lanyard** (prints that one card) and **Mark reprint done**. Printing them, or marking it done, clears the flag.
+
+The link looks like `register.html?id=YSA-1042&key=…&api=…`. The `key` is an HMAC of that QR ID. The secret is Script Property `REG_SECRET`, created automatically the first time a link is made. It is not in this repo. The `api` value is the existing /exec URL so their phone knows where to submit; it is not stored in the repo either. With `ACCESS_CODE` set, that URL still cannot read the sheet. The personal key only reveals that person's first name and whether they have already registered, and it can only write the columns below on that one row.
+
+| What they type | Registrants column |
+| --- | --- |
+| Mobile number | `Phone` |
+| Emergency contact name | `Emergency Contact Name` |
+| Emergency contact phone | `Emergency Contact Mobile` |
+| Allergies / dietary needs | `Allergy Detail` and `Dietary Detail`. `Allergies` and `Dietary Restrictions` are set to `Yes` when they typed something, and `No` when they left it blank |
+| Medical info | `Medical / Disability Notes` |
+| Selfie | `Photo URL` — the file is saved in the same Drive folder as walk-in photos (`YSA Walk-in Photos`), so it shows on the fold-over lanyard |
+| (automatic) | `Form Done` = `Yes` |
+| (automatic) | `Needs Reprint` = `Yes` (`Needs Reprint` is added to the right of Registrants the first time the script runs, if it isn't there yet) |
+
+The row is found by `QR ID`, not by row number. A wrong key gets `{ ok: false, error: "invalid" }` and nothing else, whether or not that ID exists.
+
+### What Noah does in Apps Script
+
+Do this on the master sheet. Do not make a second web app deployment — that would change the /exec URL the phones already have.
+
+1. **Extensions → Apps Script.** If `Register` is not in the file list, click **+** next to Files and choose **Script**. Name it `Register`. Paste in `apps-script/Register.gs`.
+2. Replace the existing `Code.gs`, `Log.gs` and `Live.gs` with the copies in `apps-script/` (those three route the new actions, write the log line, and tell other phones something changed). Leave `Walkin.gs` as it is — the selfie uses its photo function. Save.
+3. **Project Settings → Script properties.** `ACCESS_CODE` stays as it is. Do not add the registration secret by hand: `REG_SECRET` is created on the first registration link. The QR points at `register.html` on the same site the check-in app was opened from (GitHub Pages, or `localhost` / `127.0.0.1` when you are testing). Optional: add `REG_PAGE` to force a different page address; that overrides the phone.
+4. Confirm the Registrants tab already has a `Form Done` column (it does on the master). Do not add an empty `Form Done` column to a sheet that doesn't have one — blank cells would look like nobody had registered.
+5. **Deploy → Manage deployments → Edit** (the pencil on the existing web app) **→ Version → New version → Deploy.** The /exec URL stays the same. Phones that already connected keep working.
+6. Merge the app change to `main` so GitHub Pages serves `register.html`. Open the app once on each phone so the offline copy refreshes.
+
+To check the logic on a computer, without touching the live sheet or the live /exec URL: `node .overnight/test-selfreg.js`.
 
 ## Walk-ins
 
