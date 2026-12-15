@@ -464,6 +464,27 @@
   }
   .already-warn strong { font-size: 14.5px; }
   .already-warn span { color: var(--ink-soft); }
+
+  /* On-the-day registration: ticket holder who never filled in the form. */
+  .reg-banner {
+    display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: var(--radius-m);
+    border: 1.5px solid var(--critical); background: var(--warning-tint); color: var(--critical); font-size: 13.5px;
+  }
+  .reg-banner strong { font-size: 16.5px; line-height: 1.25; }
+  .reg-banner span { color: var(--ink-soft); }
+  .reg-banner.is-done { background: var(--success-tint); color: var(--success); border-color: var(--success); }
+  .reg-done-row { display: flex; align-items: center; gap: 12px; }
+  .reg-done-row > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .reg-qr-card { align-items: stretch; text-align: center; gap: 10px; }
+  .reg-qr-title { font-size: 15px; font-weight: 600; color: var(--ink); }
+  .reg-qr-sub { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.4; }
+  .reg-qr-box { display: flex; justify-content: center; }
+  .reg-qr-box canvas { width: min(260px, 72vw); height: auto; }
+  .reg-link-row { display: flex; gap: 8px; width: 100%; align-items: center; }
+  .reg-link-row .text-input { flex: 1; min-width: 0; font-size: 12px; }
+  .reg-wait { font-size: 12.5px; color: var(--muted); }
+  .print-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+  .print-filters .is-on { background: var(--accent); border-color: var(--accent); color: #fff; }
   .pill-strong { font-weight: 700; }
   .pill-btn { border: 0; cursor: pointer; font: inherit; }
 
@@ -1824,7 +1845,8 @@
     lost:      { tones: [[1046, 0, 0.12, "square", 0.25], [784, 0.14, 0.12, "square", 0.25], [1046, 0.28, 0.12, "square", 0.25], [784, 0.42, 0.18, "square", 0.25]], buzz: [200, 80, 200, 80, 200] },
     lostAlert: { tones: [[988, 0, 0.14, "square", 0.22], [740, 0.16, 0.2, "square", 0.22]], buzz: [150, 80, 150] },
     unknown:   { tones: [[196, 0, 0.32, "sawtooth", 0.25]], buzz: [400] },
-    walkin:    { tones: [[740, 0, 0.14]], buzz: [40] }
+    walkin:    { tones: [[740, 0, 0.14]], buzz: [40] },
+    unreg:     { tones: [[520, 0, 0.16, "triangle", 0.4], [392, 0.18, 0.22, "triangle", 0.4]], buzz: [80, 60, 80] }
   };
   function scanFeedback(kind) {
     if (!scanSoundsOn) return;
@@ -1875,7 +1897,7 @@
   // A request that never returns is cut off by trackedFetch's timeout, and a busy Sheet
   // answers "busy" (script lock), so neither can stall this pump.
   var WRITE_STORE = "qrCheckinWriteQueue";
-  var DURABLE_ACTIONS = { checkin: 1, uncheckin: 1, markTask: 1, markPickedUp: 1, setLost: 1, markPrinted: 1 };
+  var DURABLE_ACTIONS = { checkin: 1, uncheckin: 1, markTask: 1, markPickedUp: 1, setLost: 1, markPrinted: 1, clearReprint: 1 };
   var durableQueue = [];
   var memQueue = [];
   var writeBusy = false;
@@ -2176,6 +2198,7 @@
       case "setProblemStatus": what = "Problem status: " + (p.status || ""); who = ""; break;
       case "walkinPrinted": what = "Blank walk-in cards printed"; who = ""; break;
       case "resetPrinted": what = "Reset printing"; who = ""; break;
+      case "clearReprint": what = "Marked lanyard reprint done"; break;
       default: what = String(p.action || "Change");
     }
     return { what: what, who: who };
@@ -2305,6 +2328,11 @@
   // the Sheet can't be reached; they're re-sent next time the app connects.
   var WALKIN_RE = /^YSA-A\d{4}$/;
   function isWalkinCode(id) { return WALKIN_RE.test(String(id || "").trim().toUpperCase()); }
+  // Ticket holders who never filled in the form. Walk-ins are a different screen.
+  // formDone is only false when the Sheet's Form Done column exists and isn't Yes.
+  function needsSelfReg(r) {
+    return !!(r && r.formDone === false && !r.walkin && !isWalkinCode(r.id));
+  }
   function walkinCode(n) { return "YSA-A" + ("000" + n).slice(-4); }
   function walkinNum(id) { var m = /^YSA-A(\d{4})$/.exec(String(id || "")); return m ? parseInt(m[1], 10) : 0; }
 
@@ -2631,6 +2659,8 @@
       pickedUpBy: r.pickedUpBy || null,
       allergy: r.allergy || null,
       medical: !!r.medical,
+      formDone: r.formDone !== false,
+      needsReprint: !!r.needsReprint,
       fromServer: true
     };
     return overlayPending(mapped);
@@ -3244,6 +3274,8 @@
       peopleSort: { key: "", dir: 1 },   // table view only; not saved
       filterOpen: false,       // People tab: filter column (laptop) / sheet (phone) open
       printSearch: "",
+      printList: "all",       // "all" | "reprint" | "unprinted" — who the Print tab lists
+      regDoneId: null,        // person whose on-the-day registration just landed, so the screen turns green
       selected: new Set(),
       printToast: "",
       printBusy: false,
@@ -3501,6 +3533,7 @@
   // Which sound a successful lookup makes: lost beats already-in beats a normal hello.
   function scanKindFor(r) {
     if (r.lost) return "lost";
+    if (needsSelfReg(r)) return "unreg";
     if (r.checkedIn) return "already";
     return "success";
   }
@@ -3545,11 +3578,11 @@
     });
   }
 
-  function makeQrCanvas(text, size) {
+  function makeQrCanvas(text, size, level) {
     var canvas = document.createElement("canvas");
     if (typeof QRious === "function") {
       /* eslint-disable no-new */
-      new QRious({ element: canvas, value: text, size: size, background: "#ffffff", foreground: "#161b1e", level: "M" });
+      new QRious({ element: canvas, value: text, size: size, background: "#ffffff", foreground: "#161b1e", level: level || "M" });
     } else {
       canvas.width = size; canvas.height = size;
       var ctx = canvas.getContext("2d");
@@ -3564,6 +3597,7 @@
 
   function selectTab(tabName) {
     stopCamera();
+    stopRegPoll();
     view.activeTab = tabName;
     view.screen = "tab";
     if (tabName === "other") view.otherPage = null;
@@ -3589,7 +3623,7 @@
     render();
   }
 
-  function backFromScanned() { view.screen = "tab"; render(); }
+  function backFromScanned() { stopRegPoll(); view.regDoneId = null; view.screen = "tab"; render(); }
 
   function pinBack() { view.activeTab = "people"; view.screen = "tab"; render(); }
 
@@ -4175,17 +4209,157 @@
   // fromScanner: opened by scanning a lanyard (not from a list), so warn if they're already in.
   function scan(registrantId, fromScanner) {
     stopCamera();
+    stopRegPoll();
+    view.regDoneId = null;
     view.screen = "scanned";
     view.registrantId = registrantId;
     var who = byId(state.registrants, registrantId);
-    view.scanWarn = fromScanner && who && who.checkedIn ? registrantId : null;
+    view.scanWarn = fromScanner && who && who.checkedIn && !needsSelfReg(who) ? registrantId : null;
     view.personTab = "checkin";
     render();
   }
 
+  // ---------- on-the-day registration QR (staff phone) ----------
+  // The link comes from the Sheet script (action=regLink), which checks the staff access code.
+  // While it's on screen we ask regWatch every few seconds and flip to green once Form Done is Yes.
+  var regPollTimer = null;
+  var regPollFor = null;
+  var regLinkState = {};
+
+  function stopRegPoll() {
+    if (regPollTimer) clearInterval(regPollTimer);
+    regPollTimer = null;
+    regPollFor = null;
+  }
+
+  function startRegPoll(id) {
+    if (regPollFor === id && regPollTimer) return;
+    stopRegPoll();
+    if (!BACKEND_URL || !id) return;
+    regPollFor = id;
+    var tick = function () {
+      if (view.screen !== "scanned" || view.registrantId !== id || !needsSelfReg(byId(state.registrants, id))) {
+        stopRegPoll();
+        return;
+      }
+      trackedFetch(apiUrl({ action: "regWatch", id: id })).then(function (d) {
+        if (view.screen !== "scanned" || view.registrantId !== id) return;
+        if (!d || !d.ok || !d.registrant) return;
+        var person = byId(state.registrants, id);
+        if (!person) return;
+        adoptServerRegistrant(person, d.registrant);
+        if (!needsSelfReg(byId(state.registrants, id))) {
+          view.regDoneId = id;
+          stopRegPoll();
+          scanFeedback("success");
+          render();
+        }
+      }, function () { /* keep the QR up; the next tick tries again */ });
+    };
+    regPollTimer = setInterval(tick, 4000);
+    tick();
+  }
+
+  function loadRegLink(id) {
+    var cur = regLinkState[id];
+    if (cur && (cur.url || cur.loading || cur.error)) return;
+    if (!BACKEND_URL) {
+      regLinkState[id] = { error: "Connect this phone to the Sheet to make their registration link." };
+      return;
+    }
+    regLinkState[id] = { loading: true };
+    trackedFetch(apiUrl({ action: "regLink", id: id })).then(function (d) {
+      if (view.registrantId !== id) return;
+      if (!d || d.ok === false || !d.url) {
+        regLinkState[id] = { error: (d && d.error) || "Couldn’t make the registration link." };
+      } else {
+        regLinkState[id] = { url: d.url, registered: !!d.registered };
+      }
+      if (view.screen === "scanned" && view.registrantId === id) render();
+    }, function () {
+      regLinkState[id] = { error: "Couldn’t reach the Sheet to make the registration link." };
+      if (view.screen === "scanned" && view.registrantId === id) render();
+    });
+  }
+
+  function retryRegLink() {
+    var id = view.registrantId;
+    if (!id) return;
+    delete regLinkState[id];
+    loadRegLink(id);
+    render();
+  }
+
+  function copyRegLink() {
+    var id = view.registrantId;
+    var url = id && regLinkState[id] && regLinkState[id].url;
+    var btn = document.querySelector("[data-action='copyRegLink']");
+    var done = function (ok) {
+      if (!btn) return;
+      btn.textContent = ok ? "Copied" : "Select the link and copy it";
+      setTimeout(function () { if (btn.isConnected) btn.textContent = "Copy link"; }, 2000);
+    };
+    if (!url) { done(false); return; }
+    var field = document.getElementById("regLinkField");
+    if (field) { field.focus(); field.select(); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(function () { done(true); }, function () {
+        try { done(document.execCommand("copy")); } catch (e) { done(false); }
+      });
+    } else {
+      try { done(document.execCommand("copy")); } catch (e2) { done(false); }
+    }
+  }
+
+  function renderSelfReg(el, caption, r) {
+    caption.textContent = "They have a ticket but never filled in the form. They register on their own phone.";
+    loadRegLink(r.id);
+    startRegPoll(r.id);
+    var link = regLinkState[r.id] || {};
+    var qr;
+    if (link.registered) {
+      qr = '<div class="card reg-qr-card"><div class="reg-wait">They’re registered — loading their photo&hellip;</div></div>';
+    } else if (link.url) {
+      qr = '<div class="card reg-qr-card">' +
+          '<div class="reg-qr-title">Their registration QR</div>' +
+          '<p class="reg-qr-sub">Ask them to scan this with their own phone, or copy the link into a message. Their page does not ask for the staff access code.</p>' +
+          '<div class="reg-qr-box" id="regQrBox"></div>' +
+          '<div class="reg-link-row">' +
+            '<input class="text-input mono" id="regLinkField" type="text" readonly value="' + esc(link.url) + '" aria-label="Registration link">' +
+            '<button class="btn" data-action="copyRegLink" type="button">Copy link</button>' +
+          '</div>' +
+          '<div class="reg-wait">Waiting for them to finish. This screen checks every few seconds.</div>' +
+        '</div>';
+    } else if (link.error) {
+      qr = '<div class="card reg-qr-card"><div class="field-error">' + esc(link.error) + '</div>' +
+        '<button class="btn" data-action="retryRegLink" type="button">Try again</button></div>';
+    } else {
+      qr = '<div class="card reg-qr-card"><div class="reg-wait">Making their registration link&hellip;</div></div>';
+    }
+    el.innerHTML =
+      '<button class="back-link" data-action="backFromScanned" type="button">&larr; Back</button>' +
+      '<div class="reg-banner is-missing" role="alert">' +
+        '<strong>Never registered: missing info</strong>' +
+        '<span>' + esc(r.name) + ' has a lanyard (' + esc(r.id) + ') but never filled in the form. Don’t check them in until this turns green.</span>' +
+      '</div>' +
+      '<div class="card">' +
+        '<div class="id-row">' +
+          '<div class="id-row-main">' + avatarHtml(r, true) +
+            '<div style="min-width:0"><div class="id-name">' + esc(r.name) + '</div>' +
+            '<div class="id-meta">' + esc(r.ward || "—") + (r.stake ? " &middot; " + esc(r.stake) : "") + '</div></div>' +
+          '</div>' +
+          '<span class="pill pill-critical"><span class="pill-dot"></span>Form not done</span>' +
+        '</div>' +
+        '<div class="id-code mono">Scanned ID ' + esc(r.id) + '</div>' +
+      '</div>' +
+      qr;
+    var box = document.getElementById("regQrBox");
+    if (box && link.url) box.appendChild(makeQrCanvas(link.url, 320, "L"));
+  }
+
   function checkIn(registrantId) {
     var r = byId(state.registrants, registrantId);
-    if (!r || r.checkedIn) return;
+    if (!r || r.checkedIn || needsSelfReg(r)) return;
     r.checkedIn = true;
     r.checkedInAt = nowTime();
     lastUpdatedRegistrant = registrantId;
@@ -4381,7 +4555,7 @@
     } else if (p.action === "markPrinted") {
       (p.ids || []).forEach(function (id) {
         var rr = byId(state.registrants, id);
-        if (rr) { rr.qrPrinted = true; if (!rr.qrPrintedAt) rr.qrPrintedAt = nowTime(); }
+        if (rr) { rr.qrPrinted = true; if (!rr.qrPrintedAt) rr.qrPrintedAt = nowTime(); rr.needsReprint = false; }
       });
     }
     setConnStatus("Connected — live off the Sheet", true);
@@ -4441,7 +4615,8 @@
         r.packGiven ? 1 : 0, r.packGivenAt || "", r.shirtGiven ? 1 : 0, r.shirtGivenAt || "",
         r.pickedUp ? 1 : 0, r.pickedUpAt || "", r.qrPrinted ? 1 : 0,
         r.college || "", r.room || "", r.shirtSize || "", r.shirtColour || "", r.shirtPaid || "",
-        r.walkin ? 1 : 0, r.needsPickup ? 1 : 0, r.pickupTime || "");
+        r.walkin ? 1 : 0, r.needsPickup ? 1 : 0, r.pickupTime || "",
+        r.formDone === false ? 0 : 1, r.needsReprint ? 1 : 0, r.photo ? 1 : 0);
     }
     return parts.join("\u0001");
   }
@@ -4725,6 +4900,12 @@
 
   function selectAllUnprinted() {
     state.registrants.forEach(function (r) { if (!r.qrPrinted) view.selected.add(r.id); });
+    render();
+  }
+
+  function selectNeedsReprint() {
+    view.printList = "reprint";
+    state.registrants.forEach(function (r) { if (r.needsReprint) view.selected.add(r.id); });
     render();
   }
 
@@ -5649,7 +5830,7 @@
           var stamp = nowTime();
           ids.forEach(function (id) {
             var r = byId(state.registrants, id);
-            if (r) { r.qrPrinted = true; r.qrPrintedAt = stamp; }
+            if (r) { r.qrPrinted = true; r.qrPrintedAt = stamp; r.needsReprint = false; }
           });
           setConnStatus("Connected — live off the Sheet", true);
         } else {
@@ -5661,7 +5842,7 @@
     }
     ids.forEach(function (id) {
       var r = byId(state.registrants, id);
-      if (r) { r.qrPrinted = true; r.qrPrintedAt = nowTime(); }
+      if (r) { r.qrPrinted = true; r.qrPrintedAt = nowTime(); r.needsReprint = false; }
     });
     finishPrint(ids);
   }
@@ -5689,6 +5870,34 @@
     }
     renderPrintCards(ids, st);
     markPrintedThen(ids);
+  }
+
+  function reprintOne(id) {
+    var r = byId(state.registrants, id);
+    if (!r) return;
+    view.selected = new Set([id]);
+    generateAndPrint();
+  }
+
+  function markReprintDone(id) {
+    var r = byId(state.registrants, id);
+    if (!r || !r.needsReprint) return;
+    r.needsReprint = false;
+    render();
+    if (!BACKEND_URL) return;
+    apiPost({ action: "clearReprint", id: id }).then(function (res) {
+      if (res && res.superseded) return;
+      var current = liveRegistrant(id, r);
+      if (res && res.ok) {
+        if (res.registrant) adoptServerRegistrant(current, res.registrant);
+        else current.needsReprint = false;
+        render();
+      } else if (res && !res.ok) {
+        current.needsReprint = true;
+        setConnStatus("Couldn’t clear the reprint flag — " + ((res && res.error) || "the Sheet refused it"), false);
+        render();
+      }
+    }).catch(function () { /* the queue retries this */ });
   }
 
   // Print tab "Reset printing": everyone back to not printed (walk-ins keep their blank card).
@@ -6278,24 +6487,31 @@
     if (view.screen === "tab" && view.activeTab === "print") {
       caption.textContent = "Generate and print QR lanyards — printing marks them Printed straight in the Sheet.";
       var term = view.printSearch.trim().toLowerCase();
+      var printList = view.printList || "all";
+      var unprintedCount = state.registrants.filter(function (r) { return !r.qrPrinted; }).length;
+      var reprintCount = state.registrants.filter(function (r) { return r.needsReprint; }).length;
       var list = state.registrants.filter(function (r) {
+        if (printList === "reprint" && !r.needsReprint) return false;
+        if (printList === "unprinted" && r.qrPrinted) return false;
         if (!term) return true;
         return r.name.toLowerCase().indexOf(term) !== -1 || r.ward.toLowerCase().indexOf(term) !== -1;
       });
-      var unprintedCount = state.registrants.filter(function (r) { return !r.qrPrinted; }).length;
 
       var rows = list.length
         ? list.map(function (r) {
             var printedPill = r.qrPrinted
               ? '<span class="pill pill-success pill-sm">Printed</span>'
               : '<span class="pill pill-neutral pill-sm">Not printed</span>';
+            var reprintPill = r.needsReprint ? '<span class="pill pill-warning pill-sm">Reprint</span>' : '';
             return '<label class="print-row">' +
               '<input type="checkbox" data-action="toggleSelect" data-id="' + r.id + '"' + (view.selected.has(r.id) ? " checked" : "") + '>' +
               '<span class="print-row-text"><span class="print-row-name">' + esc(r.name) + '</span><span class="print-row-ward">' + esc(r.ward) + '</span></span>' +
-              printedPill +
+              reprintPill + printedPill +
             '</label>';
           }).join("")
-        : '<div class="empty-note">No registrants match &ldquo;' + esc(view.printSearch) + '&rdquo;.</div>';
+        : '<div class="empty-note">' + (printList === "reprint" && !term
+            ? "Nobody needs a lanyard reprint."
+            : "No registrants match" + (term ? " &ldquo;" + esc(view.printSearch) + "&rdquo;" : " this filter") + ".") + '</div>';
 
       var lanyardSt = PSCOPE.lanyard.st;
       var selectedIds = Array.from(view.selected);
@@ -6320,10 +6536,17 @@
         presetPanelHtml("lanyard", printCount) +
         duplexNote +
         '<div class="print-toolbar">' +
+          '<div class="print-filters">' +
+            '<button class="btn btn-sm' + (printList === "all" ? " is-on" : "") + '" data-action="printList" data-list="all" type="button">All</button>' +
+            '<button class="btn btn-sm' + (printList === "reprint" ? " is-on" : "") + '" data-action="printList" data-list="reprint" type="button">Needs reprint (' + reprintCount + ')</button>' +
+            '<button class="btn btn-sm' + (printList === "unprinted" ? " is-on" : "") + '" data-action="printList" data-list="unprinted" type="button">Not printed (' + unprintedCount + ')</button>' +
+          '</div>' +
           '<input class="text-input" id="printSearch" type="text" placeholder="Search by name or ward" value="' + esc(view.printSearch) + '">' +
           '<div class="print-summary">' +
-            '<span>' + unprintedCount + ' not yet printed</span>' +
-            '<button class="btn" data-action="selectAllUnprinted" type="button" style="padding:4px 10px;font-size:12px">Select all not printed</button>' +
+            '<span>' + (printList === "reprint" ? reprintCount + " need a reprint" : unprintedCount + " not yet printed") + '</span>' +
+            (printList === "reprint"
+              ? '<button class="btn" data-action="selectNeedsReprint" type="button" style="padding:4px 10px;font-size:12px">Select reprint list</button>'
+              : '<button class="btn" data-action="selectAllUnprinted" type="button" style="padding:4px 10px;font-size:12px">Select all not printed</button>') +
           '</div>' +
         '</div>' +
         '<div class="print-list">' + rows + '</div>' +
@@ -6552,6 +6775,7 @@
       caption.textContent = "The volunteer sees the same result no matter whose phone scanned it — it's read live off the shared Sheet.";
       var r = byId(state.registrants, view.registrantId);
       if (!r) { view.screen = "tab"; return renderScreen(); }
+      if (needsSelfReg(r)) { renderSelfReg(el, caption, r); return; }
 
       var checkinPill = r.checkedIn
         ? '<span class="pill pill-success"><span class="pill-dot"></span>Checked in ' + esc(r.checkedInAt) + '</span>'
@@ -6561,6 +6785,16 @@
       var alreadyWarn = view.scanWarn === r.id && r.checkedIn
         ? '<div class="already-warn" role="alert"><strong>Already checked in' + (r.checkedInAt ? ' at ' + esc(String(r.checkedInAt).replace(/^\d+ \w+, /, "")) : '') + (r.checkedInBy ? ' by ' + esc(r.checkedInBy) : '') + '</strong>' +
             '<span>Check the photo matches the person in front of you.</span></div>'
+        : '';
+
+      var regDone = view.regDoneId === r.id
+        ? '<div class="reg-banner is-done" role="status"><div class="reg-done-row">' + avatarHtml(r, true) +
+            '<div><strong>Registered</strong><span>They’ve filled in their details. You can check them in.</span></div></div></div>'
+        : '';
+
+      var reprintBtns = r.needsReprint
+        ? '<button class="btn btn-block" data-action="reprintOne" data-id="' + esc(r.id) + '" type="button">Reprint lanyard</button>' +
+          '<button class="btn btn-block btn-ghost" data-action="markReprintDone" data-id="' + esc(r.id) + '" type="button">Mark reprint done</button>'
         : '';
 
       var flags = "";
@@ -6652,7 +6886,7 @@
         '<div class="person-layout">' +
           '<div class="person-col person-col-a">' +
             '<button class="back-link" data-action="backFromScanned" type="button">&larr; Back</button>' +
-            alreadyWarn + idCard + personFactsHtml(r) + lostSection +
+            alreadyWarn + regDone + idCard + reprintBtns + personFactsHtml(r) + lostSection +
           '</div>' +
           '<div class="person-col person-col-b">' + tabs + body + qrCard + '</div>' +
         '</div>';
@@ -7092,6 +7326,12 @@
       else if (action === "pinBack") pinBack();
       else if (action === "submitPin") submitPin(document.getElementById("pinInput").value);
       else if (action === "selectAllUnprinted") selectAllUnprinted();
+      else if (action === "selectNeedsReprint") selectNeedsReprint();
+      else if (action === "printList") { view.printList = t.getAttribute("data-list") || "all"; render(); }
+      else if (action === "copyRegLink") copyRegLink();
+      else if (action === "retryRegLink") retryRegLink();
+      else if (action === "reprintOne") reprintOne(t.getAttribute("data-id"));
+      else if (action === "markReprintDone") markReprintDone(t.getAttribute("data-id"));
       else if (action === "clearSelection") clearSelection();
       else if (action === "generatePrint") generateAndPrint();
       else if (action === "viewPhoto") { view.photoView = t.getAttribute("data-id"); render(); }
