@@ -1041,6 +1041,17 @@
     color: var(--critical);
     text-align: left;
   }
+  .duplex-note {
+    display: flex; flex-direction: column; gap: 6px;
+    background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-m);
+    padding: 10px 12px; font-size: 12px; color: var(--ink-soft); line-height: 1.45;
+  }
+  .duplex-note-title { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+  .duplex-note p { margin: 0; }
+  .duplex-batch-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; color: var(--ink); font-weight: 500; }
+  .duplex-batch-label input { width: 84px; font-family: "IBM Plex Mono", monospace; font-size: 13px; padding: 5px 8px; border-radius: var(--radius-s); border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+  .duplex-note-meta { color: var(--muted); }
+  .duplex-note-meta.is-warn { color: var(--warning); font-weight: 600; }
 
 
   /* ---------- Phone-first: on a phone the app fills the whole screen ---------- */
@@ -1242,7 +1253,7 @@
   @media print {
     body.printing > *:not(.print-sheet) { display: none !important; }
     body.printing { background: #fff; margin: 0; }
-    .print-sheet { display: block !important; }
+    .print-sheet { display: block !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   }
   /* Card + page styles: used for the real print (inside .print-sheet, hidden on screen) and for the
      on-screen preview on the Print tab (inside .print-preview-frame). */
@@ -1327,6 +1338,49 @@
   .fold-label { position: absolute; font: 6pt Arial, sans-serif; color: #999; white-space: nowrap; }
   .is-fold .print-card { outline: none; }
   .print-card.is-blank .print-card-id { font-size: 11pt; font-weight: 600; color: #111; }
+
+  /* Double-sided layouts share one renderer. The spaced one keeps the normal card outline
+     and a dashed cross in the gutter. The others are gapless, so the outline is off and the
+     marks (short ticks, or full cut lines) are drawn separately. Cut lines are front-only. */
+  .duplex-page { position: relative; box-sizing: border-box; }
+  .duplex-page:not(.duplex-spaced) .print-card { outline: none; }
+  .duplex-guide { position: absolute; pointer-events: none; z-index: 2; }
+  .duplex-guide-v { border-left: 0.25mm dashed #b0b0b0; width: 0; }
+  .duplex-guide-h { border-top: 0.25mm dashed #b0b0b0; height: 0; }
+  .duplex-tick { position: absolute; background: #8a8a8a; pointer-events: none; z-index: 2; }
+  .duplex-cut { position: absolute; pointer-events: none; z-index: 3; }
+  .duplex-cut-v { border-left: 0.4pt dashed #8a8a8a; width: 0; }
+  .duplex-cut-h { border-top: 0.4pt dashed #8a8a8a; height: 0; }
+  .print-card.duplex-back { justify-content: flex-start; }
+  .duplex-photo-wrap { position: relative; flex: 1 1 0; min-height: 30mm; width: 100%; margin-top: 1mm; }
+  .duplex-photo, .duplex-placeholder {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    border-radius: 2mm; box-sizing: border-box;
+  }
+  .duplex-photo { object-fit: cover; display: block; background: #f3f3f3; }
+  .duplex-placeholder {
+    display: flex; align-items: center; justify-content: center;
+    border: 0.35mm solid #d5d5d5; background: #f6f6f6;
+  }
+  .duplex-initials {
+    font-family: Georgia, "Times New Roman", serif; font-weight: 700;
+    font-size: 32pt; letter-spacing: 0.06em; color: #555; line-height: 1;
+  }
+  .duplex-back-name {
+    flex: none; width: 100%; margin-top: 2.5mm;
+    font-family: Georgia, "Times New Roman", serif; font-weight: 700;
+    font-size: 13pt; line-height: 1.12; color: #111;
+    max-height: 2.35em; overflow: hidden;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  }
+  .duplex-back-name.is-long { font-size: 10.5pt; }
+  .duplex-preview-label {
+    width: 210mm; box-sizing: border-box;
+    font: 600 10pt "IBM Plex Sans", Arial, sans-serif; letter-spacing: 0.03em;
+    color: #333; background: #f3f3f3; padding: 1.6mm 4mm;
+  }
+  .print-preview-holder .duplex-preview-label { margin-top: 5mm; }
+  .print-preview-holder .duplex-preview-label:first-child { margin-top: 0; }
 
   /* ---------- Print tab live preview (laptop) ---------- */
   .print-layout { display: flex; flex-direction: column; gap: 14px; }
@@ -3105,6 +3159,8 @@
       printSearch: "",
       selected: new Set(),
       printToast: "",
+      printBusy: false,
+      printBatchCount: 200,   // duplex layout: how many selected people go in one PDF
       walkin: null,            // draft while the walk-in sign-up screen is open
       cameraMode: null,        // null = lanyard scanning | "setup" = scanning a setup QR (Apps Script URL)
       problemModal: null,      // draft while the "Submit problem" pop-up is open
@@ -4446,9 +4502,13 @@
     { id: "big1", name: "Big card · 1 per page (A5)", cardW: 148, cardH: 210, gap: 10, qr: 90, nameSize: 40, topPad: 24, cutLines: true, showEvent: true, showTeam: true, showDietary: true, showId: true },
     { id: "proof", name: "Draft proof · small, saves paper", cardW: 56, cardH: 80, gap: 6, qr: 34, nameSize: 13, topPad: 8, cutLines: true, showEvent: false, showTeam: false, showDietary: true, showId: true },
     { id: "fold2", name: "Fold-over with photo · 2 per page", fold: true, cardW: 82, cardH: 130, gap: 0, qr: 50, nameSize: 22, topPad: 17, cutLines: true, showEvent: true, showTeam: false, showDietary: false, showId: true },
+    { id: "duplex-spaced", name: "Double-sided · spaced", duplex: "spaced", cardW: 82, cardH: 130, gap: 6, qr: 50, nameSize: 22, topPad: 17, cutLines: true, showEvent: true, showTeam: false, showDietary: true, showId: true },
+    { id: "duplex-corner-marks", name: "Double-sided · corner, trim marks", duplex: "corner-marks", cardW: 82, cardH: 130, gap: 0, qr: 50, nameSize: 22, topPad: 17, cutLines: true, showEvent: true, showTeam: false, showDietary: true, showId: true },
+    { id: "duplex-corner-lines", name: "Double-sided · corner, cut lines", duplex: "corner-lines", cardW: 82, cardH: 130, gap: 0, qr: 50, nameSize: 22, topPad: 17, cutLines: true, showEvent: true, showTeam: false, showDietary: true, showId: true },
+    { id: "duplex-centre-lines", name: "Double-sided · centred, cut lines", duplex: "centre-lines", cardW: 82, cardH: 130, gap: 0, qr: 50, nameSize: 22, topPad: 17, cutLines: true, showEvent: true, showTeam: false, showDietary: true, showId: true },
     { id: "walkin4", name: "Walk-in card 82×130 · 4 per page", cardW: 82, cardH: 130, gap: 10, qr: 50, nameSize: 26, topPad: 17, cutLines: true, showEvent: true, showTeam: false, showDietary: false, showId: true }
   ];
-  var PRESET_FIELDS = ["cardW", "cardH", "gap", "qr", "nameSize", "topPad", "cutLines", "showEvent", "showTeam", "showDietary", "showAllergy", "showId", "fold"];
+  var PRESET_FIELDS = ["cardW", "cardH", "gap", "qr", "nameSize", "topPad", "cutLines", "showEvent", "showTeam", "showDietary", "showAllergy", "showId", "fold", "duplex"];
   var customPresets = [];
   try { customPresets = JSON.parse(localStorage.getItem("qrCheckinPrintPresets") || "[]") || []; } catch (e) { customPresets = []; }
 
@@ -4472,13 +4532,28 @@
     } catch (e) { /* fine without persistence */ }
   }
   function num(v, lo, hi, dflt) { v = parseFloat(v); if (!isFinite(v)) v = dflt; return Math.min(hi, Math.max(lo, v)); }
+  function duplexKind(v) {
+    if (v === "spaced" || v === "corner-marks" || v === "corner-lines" || v === "centre-lines") return v;
+    if (v === true || v === "true") return "corner-lines";
+    return "";
+  }
   function normalizeSettings(o) {
-    // fold-over cards: each person is two panels side by side (front | photo), so a panel is at most half the page wide
+    // fold-over cards: each person is two panels side by side (front | photo), so a panel is at most half the page wide.
+    // duplex kinds share the 2×2 card. Spaced keeps a gutter; the others are gapless so a long-edge
+    // flip still has 5 mm clear of the unprintable strip on the tight edges.
+    var kind = duplexKind(o.duplex);
+    var fold = !!o.fold && !kind;
+    var gap = kind === "spaced" ? num(o.gap, 0, 16, 6) : (kind ? 0 : num(o.gap, 0, 30, 10));
+    var edge = 5;
+    var boxH = 296; // .print-page height, a hair under A4 so a full sheet doesn't spill an extra blank page
+    var maxW = kind ? (PAGE.w - 2 * edge - gap) / 2 : (fold ? PAGE.w / 2 : PAGE.w - 2 * PAGE.margin);
+    var maxH = kind ? (boxH - 2 * edge - gap) / 2 : (PAGE.h - 2 * PAGE.margin);
     return {
-      fold: !!o.fold,
-      cardW: num(o.cardW, 30, o.fold ? PAGE.w / 2 : PAGE.w - 2 * PAGE.margin, 82),
-      cardH: num(o.cardH, 30, PAGE.h - 2 * PAGE.margin, 130),
-      gap: num(o.gap, 0, 30, 10),
+      fold: fold,
+      duplex: kind,
+      cardW: num(o.cardW, 30, maxW, 82),
+      cardH: num(o.cardH, 30, maxH, 130),
+      gap: gap,
       qr: num(o.qr, 15, 150, 50),
       nameSize: num(o.nameSize, 8, 60, 22),
       topPad: num(o.topPad, 0, 60, 17),
@@ -4496,6 +4571,7 @@
 
   function gridFor(st) {
     if (st.fold) return { cols: 1, rows: Math.max(1, Math.floor((PAGE.h - 1) / st.cardH)), perPage: Math.max(1, Math.floor((PAGE.h - 1) / st.cardH)) };
+    if (st.duplex) return { cols: 2, rows: 2, perPage: 4 };
     var cols = Math.max(1, Math.floor((PAGE.w - 2 * PAGE.margin + st.gap) / (st.cardW + st.gap)));
     var rows = Math.max(1, Math.floor((PAGE.h - 2 * PAGE.margin + st.gap) / (st.cardH + st.gap)));
     return { cols: cols, rows: rows, perPage: cols * rows };
@@ -4565,14 +4641,19 @@
     var st = sc.st, g = gridFor(st);
     var active = findPreset(sc.id);
     var mod = presetModified(scope);
-    var opts = allPresets().filter(function (p) { return !(isWalkin && p.fold); }).map(function (p) {
+    var opts = allPresets().filter(function (p) { return !(isWalkin && (p.fold || p.duplex)); }).map(function (p) {
       return '<option value="' + esc(p.id) + '"' + (p.id === sc.id ? ' selected' : '') + '>' + (isCustom(p.id) ? '★ ' : '') + esc(p.name) + '</option>';
     }).join("");
     var pages = nCards ? Math.ceil(nCards / g.perPage) : 0;
+    var pageBit = "";
+    if (pages && st.duplex) pageBit = " · " + pages + (pages === 1 ? " sheet (" : " sheets (") + (pages * 2) + " pages) for " + nCards;
+    else if (pages) pageBit = " · " + pages + (pages === 1 ? " page" : " pages") + " for " + nCards;
     var summary = (st.fold
-        ? 'Fold-over: ' + st.cardW + ' × ' + st.cardH + ' mm folded, photo on the back · ' + g.perPage + ' people per A4 page'
-        : st.cardW + ' × ' + st.cardH + ' mm cards · ' + g.perPage + ' per A4 page (' + g.cols + ' × ' + g.rows + ')') +
-      (pages ? ' · ' + pages + (pages === 1 ? ' page' : ' pages') + ' for ' + nCards : '') +
+        ? "Fold-over: " + st.cardW + " × " + st.cardH + " mm folded, photo on the back · " + g.perPage + " people per A4 page"
+        : st.duplex
+        ? duplexBlurb(st)
+        : st.cardW + " × " + st.cardH + " mm cards · " + g.perPage + " per A4 page (" + g.cols + " × " + g.rows + ")") +
+      pageBit +
       (mod ? ' <span class="is-mod">· unsaved changes</span>' : '');
     var numField = function (f, label, unit) {
       return '<label class="preset-field">' + label + ' (' + unit + ')<input type="number" inputmode="decimal" step="1" data-pfield="' + f + '" value="' + st[f] + '"></label>';
@@ -4586,7 +4667,7 @@
           '<div class="preset-grid">' +
             numField("cardW", "Card width", "mm") + numField("cardH", "Card height", "mm") +
             numField("qr", "QR size", "mm") + numField("nameSize", isWalkin ? "Name box size" : "Name size", "pt") +
-            numField("topPad", "Top space", "mm") + (st.fold ? '' : numField("gap", "Gap between", "mm")) +
+            numField("topPad", "Top space", "mm") + ((st.fold || (st.duplex && st.duplex !== "spaced")) ? '' : numField("gap", "Gap between", "mm")) +
           '</div>' +
           '<div class="preset-toggles">' +
             (isWalkin
@@ -4678,6 +4759,474 @@
     });
   }
 
+  // ---------- double-sided 4-up (Officeworks) ----------
+  // One PDF page of fronts, then one page of backs, for each group of 4 people.
+  // Long-edge flip rotates the sheet around its vertical axis, so the left column of the front
+  // is the right column when you look at the back (top stays top). Back pages are drawn with the
+  // columns already swapped: person 1's photo is on the right of the back page.
+  var printPhotoCache = {}; // key -> compressed jpeg data URL, or false if we couldn't read pixels
+  var printPhotoWait = {};  // key -> callbacks waiting on an in-flight compress
+  var DUPLEX_PHOTO_BYTES = 64 * 1024; // ~300 dpi at card size; batches keep the PDF under 50MB
+  var DUPLEX_PDF_BUDGET = 42 * 1024 * 1024; // under Officeworks' 50MB PDF limit, with room for the QR codes
+
+  function photoCacheKey(r) {
+    var p = r.photo || "";
+    return r.id + ":" + p.length + ":" + p.slice(0, 64);
+  }
+  function duplexPhotoMm(st) {
+    var showName = (st.cardH - st.topPad) >= 48;
+    return {
+      w: Math.max(24, st.cardW - 12),
+      h: Math.max(24, st.cardH - st.topPad - 6 - (showName ? 13 : 0))
+    };
+  }
+  function duplexBytesEach() {
+    var n = 0, sum = 0, failed = 0, k;
+    for (k in printPhotoCache) {
+      if (!Object.prototype.hasOwnProperty.call(printPhotoCache, k)) continue;
+      var v = printPhotoCache[k];
+      if (typeof v === "string" && v) { n++; sum += Math.round(v.length * 3 / 4); }
+      else if (v === false) failed++;
+    }
+    // 1.4 leaves room for Chrome's PDF wrapper and the QR canvases. Uncompressed originals
+    // (when the browser can't read the pixels) are counted high so the batch stays safe.
+    if (!n) return { each: 90 * 1024, rough: true };
+    var photo = sum / n;
+    if (failed > n) photo = Math.max(photo, 120 * 1024);
+    return { each: Math.round((photo + 8000) * 1.4), rough: failed > 0 && !n };
+  }
+  function duplexMaxCount() {
+    return Math.max(4, Math.floor(DUPLEX_PDF_BUDGET / duplexBytesEach().each));
+  }
+  function duplexJob(ids) {
+    var asked = parseInt(view.printBatchCount, 10);
+    if (!isFinite(asked) || asked < 1) asked = 200;
+    if (asked > 1200) asked = 1200;
+    var cap = duplexMaxCount();
+    var want = Math.min(asked, ids.length);
+    var n = Math.min(want, cap);
+    return { ids: ids.slice(0, n), asked: want, capped: n < want, cap: cap };
+  }
+  function formatMb(bytes) {
+    var mb = bytes / (1024 * 1024);
+    if (mb < 10) return (Math.round(mb * 10) / 10) + "MB";
+    return Math.round(mb) + "MB";
+  }
+  function duplexBatchMetaText() {
+    var ids = Array.from(view.selected);
+    var info = duplexBytesEach();
+    if (!ids.length) {
+      return "Select people the same way as the other layouts. About 200 per PDF stays well under Officeworks' 50MB limit" +
+        (info.rough ? " (photo size is still a guess)." : ".");
+    }
+    var job = duplexJob(ids);
+    var sheets = Math.ceil(job.ids.length / 4) || 0;
+    var text = "This PDF: " + job.ids.length + " of " + ids.length + " selected · " +
+      sheets + (sheets === 1 ? " sheet" : " sheets") + " (" + (sheets * 2) + " pages) · about " +
+      formatMb(job.ids.length * info.each) + ". Officeworks allows 50MB.";
+    if (job.capped) text += " Kept to " + job.ids.length + " so the file stays under the limit.";
+    if (ids.length > job.ids.length) text += " Whoever is left stays selected for the next batch.";
+    return text;
+  }
+  function duplexPlaceholderEl(name) {
+    var ph = document.createElement("div");
+    ph.className = "duplex-placeholder";
+    var ini = document.createElement("div");
+    ini.className = "duplex-initials";
+    ini.textContent = initialsOf(name);
+    ph.appendChild(ini);
+    return ph;
+  }
+  function duplexPhotoSrc(r) {
+    if (!r || !r.photo) return "";
+    var cached = printPhotoCache[photoCacheKey(r)];
+    if (typeof cached === "string" && cached) return cached;
+    // Couldn't compress (usually a cross-origin photo). Still show it; the batch note counts these large.
+    if (cached === false && r.photo.indexOf("data:") !== 0) return r.photo;
+    return "";
+  }
+  function paintPrintJpeg(img, w, h, q) {
+    var canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    var ctx = canvas.getContext("2d");
+    var iw = img.naturalWidth || img.width;
+    var ih = img.naturalHeight || img.height;
+    if (!iw || !ih) return "";
+    var scale = Math.max(w / iw, h / ih);
+    var dw = iw * scale, dh = ih * scale;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    try { return canvas.toDataURL("image/jpeg", q); } catch (e) { return ""; }
+  }
+  function compressLoadedPhoto(img, st) {
+    var mm = duplexPhotoMm(st);
+    var w = Math.max(280, Math.round(mm.w / 25.4 * 300));
+    var h = Math.max(280, Math.round(mm.h / 25.4 * 300));
+    // Don't invent pixels the source doesn't have.
+    var iw = img.naturalWidth || img.width || w;
+    var ih = img.naturalHeight || img.height || h;
+    if (w > iw) { h = Math.round(h * (iw / w)); w = iw; }
+    if (h > ih) { w = Math.max(1, Math.round(w * (ih / h))); h = ih; }
+    var q = 0.72;
+    var url = paintPrintJpeg(img, w, h, q);
+    if (!url) return "";
+    var tries = 0;
+    while (url.length * 3 / 4 > DUPLEX_PHOTO_BYTES && tries < 8) {
+      tries++;
+      if (q > 0.46) q = Math.round((q - 0.08) * 100) / 100;
+      else {
+        w = Math.round(w * 0.82);
+        h = Math.round(h * 0.82);
+        q = 0.58;
+        if (w < 360 || h < 360) break;
+      }
+      var next = paintPrintJpeg(img, w, h, q);
+      if (!next) break;
+      url = next;
+    }
+    return url;
+  }
+  function loadPrintImage(r, done) {
+    var url = r.photoOrig || r.photo || "";
+    if (!url) { done(null); return; }
+    var big = (typeof bigPhotoUrl === "function") ? bigPhotoUrl(url) : null;
+    var tryUrl = function (src, next) {
+      if (!src) { next(); return; }
+      var finishImg = function (img) { done(img); };
+      if (src.indexOf("data:") === 0) {
+        var imgD = new Image();
+        imgD.onload = function () { finishImg(imgD); };
+        imgD.onerror = next;
+        imgD.src = src;
+        return;
+      }
+      fetch(src, { mode: "cors", credentials: "omit" }).then(function (res) {
+        if (!res.ok) throw new Error("http");
+        return res.blob();
+      }).then(function (blob) {
+        var obj = URL.createObjectURL(blob);
+        var img = new Image();
+        img.onload = function () { URL.revokeObjectURL(obj); finishImg(img); };
+        img.onerror = function () { URL.revokeObjectURL(obj); next(); };
+        img.src = obj;
+      }).catch(function () {
+        var img3 = new Image();
+        img3.crossOrigin = "anonymous";
+        img3.referrerPolicy = "no-referrer";
+        img3.onload = function () { finishImg(img3); };
+        img3.onerror = next;
+        img3.src = src;
+      });
+    };
+    var viaSheet = function () {
+      // Same photo read the full-screen viewer already uses. Not called unless this phone is connected.
+      if (!BACKEND_URL || !r.id) { done(null); return; }
+      fetch(apiBase() + "action=photo&size=full&id=" + encodeURIComponent(r.id))
+        .then(function (x) { return x.json(); })
+        .then(function (d) {
+          if (d && d.ok && d.dataUri) tryUrl(d.dataUri, function () { done(null); });
+          else done(null);
+        })
+        .catch(function () { done(null); });
+    };
+    var start = big || (url.indexOf("data:") === 0 ? url : "");
+    tryUrl(start, function () {
+      if (big && start !== url) { tryUrl(url, viaSheet); return; }
+      if (url.indexOf("data:") === 0) { done(null); return; }
+      tryUrl(url, viaSheet);
+    });
+  }
+  function compressPrintPhoto(r, st, done) {
+    if (!r || !r.photo) { done(null); return; }
+    var key = photoCacheKey(r);
+    if (printPhotoCache[key] !== undefined) { done(printPhotoCache[key] || null); return; }
+    if (printPhotoWait[key]) { printPhotoWait[key].push(done); return; }
+    printPhotoWait[key] = [done];
+    var settled = false;
+    var finish = function (val) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      printPhotoCache[key] = val || false;
+      var waiters = printPhotoWait[key] || [];
+      delete printPhotoWait[key];
+      waiters.forEach(function (fn) { fn(val || null); });
+    };
+    var timer = setTimeout(function () { finish(null); }, 12000);
+    loadPrintImage(r, function (img) {
+      if (!img) { finish(null); return; }
+      finish(compressLoadedPhoto(img, st) || null);
+    });
+  }
+  function prepareDuplexPhotos(ids, st, done, onProgress) {
+    var queue = [];
+    ids.forEach(function (id) {
+      var r = typeof id === "string" ? byId(state.registrants, id) : id;
+      if (r && r.photo) queue.push(r);
+    });
+    var finished = false;
+    var inflight = 0;
+    var cursor = 0;
+    var doneCount = 0;
+    var finish = function () {
+      if (finished) return;
+      finished = true;
+      done();
+    };
+    if (!queue.length) { finish(); return; }
+    var pump = function () {
+      if (finished) return;
+      if (cursor >= queue.length && inflight === 0) { finish(); return; }
+      while (inflight < 4 && cursor < queue.length) {
+        inflight++;
+        (function (person) {
+          compressPrintPhoto(person, st, function () {
+            inflight--;
+            doneCount++;
+            if (onProgress) onProgress(doneCount, queue.length);
+            // Cache hits call back immediately. Yield so a long batch can't overflow the stack.
+            setTimeout(pump, 0);
+          });
+        })(queue[cursor]);
+        cursor++;
+      }
+    };
+    pump();
+    setTimeout(finish, 90000);
+  }
+  function applyPrintBox(container, st) {
+    container.classList.toggle("no-cut", !st.cutLines);
+    container.style.setProperty("--cw", st.cardW + "mm");
+    container.style.setProperty("--ch", st.cardH + "mm");
+    container.style.setProperty("--qr", st.qr + "mm");
+    container.style.setProperty("--ns", st.nameSize + "pt");
+    container.style.setProperty("--top", st.topPad + "mm");
+  }
+  function buildLanyardCard(r, st) {
+    var card = document.createElement("div");
+    card.className = "print-card";
+    if (st.showEvent) {
+      var evEl = document.createElement("div"); evEl.className = "print-card-event"; evEl.textContent = "Brisbane YSA Convention 2026";
+      card.appendChild(evEl);
+    }
+    if (r.blank) {
+      card.classList.add("is-blank");
+      var box = document.createElement("div"); box.className = "print-card-namebox";
+      box.innerHTML = "<span>Name</span>";
+      card.appendChild(box);
+      card.appendChild(makeQrCanvas(r.id, 400));
+      var bId = document.createElement("div"); bId.className = "print-card-id"; bId.textContent = r.id;
+      card.appendChild(bId);
+      return card;
+    }
+    var nameEl = document.createElement("div"); nameEl.className = "print-card-name"; nameEl.textContent = r.name;
+    card.appendChild(nameEl);
+    if (st.showTeam && r.team) {
+      var teamEl = document.createElement("div"); teamEl.className = "print-card-team"; teamEl.textContent = r.team;
+      card.appendChild(teamEl);
+    }
+    card.appendChild(makeQrCanvas(r.id, 400));
+    if (st.showDietary && r.dietary) {
+      var dietEl = document.createElement("div");
+      dietEl.className = "print-card-dietary";
+      dietEl.innerHTML = "&#127869; DIETARY";
+      card.appendChild(dietEl);
+    }
+    if (st.showAllergy && r.allergy) {
+      var allergyEl = document.createElement("div");
+      allergyEl.className = "print-card-dietary print-card-allergy";
+      allergyEl.innerHTML = "&#9888; ALLERGY";
+      card.appendChild(allergyEl);
+    }
+    if (st.showId) {
+      var idEl = document.createElement("div"); idEl.className = "print-card-id"; idEl.textContent = r.id;
+      card.appendChild(idEl);
+    }
+    return card;
+  }
+  function buildDuplexBack(r, st) {
+    var card = document.createElement("div");
+    card.className = "print-card duplex-back";
+    var wrap = document.createElement("div");
+    wrap.className = "duplex-photo-wrap";
+    var src = duplexPhotoSrc(r);
+    if (src) {
+      var img = document.createElement("img");
+      img.className = "duplex-photo";
+      img.alt = "";
+      img.referrerPolicy = "no-referrer";
+      img.setAttribute("data-print-photo-id", r.id);
+      img.addEventListener("error", function () {
+        if (img.parentNode) img.parentNode.replaceChild(duplexPlaceholderEl(r.name), img);
+      });
+      img.src = src;
+      wrap.appendChild(img);
+    } else {
+      wrap.appendChild(duplexPlaceholderEl(r.name));
+    }
+    card.appendChild(wrap);
+    if ((st.cardH - st.topPad) >= 48) {
+      var nm = document.createElement("div");
+      nm.className = "duplex-back-name" + (String(r.name || "").length > 26 ? " is-long" : "");
+      nm.textContent = r.name || r.id || "";
+      card.appendChild(nm);
+    }
+    return card;
+  }
+  // 5 mm: office printers (the kind in an Officeworks kiosk) usually cannot print the outer
+  // 4–5 mm. 5 mm keeps the cards clear of that strip. 4 mm would only save a millimetre and can
+  // clip on a machine whose unprintable edge is 5 mm.
+  var DUPLEX_EDGE = 5;
+  var DUPLEX_SHEET_W = 210;
+  var DUPLEX_SHEET_H = 296;
+  function duplexBlurb(st) {
+    var size = st.cardW + " × " + st.cardH + " mm";
+    if (st.duplex === "spaced") return "Double-sided · spaced: " + size + " · " + st.gap + " mm gutters, centred on the sheet";
+    if (st.duplex === "corner-marks") return "Double-sided · corner: " + size + ", no gap · top-left, trim marks in the margin";
+    if (st.duplex === "centre-lines") return "Double-sided · centred: " + size + ", no gap · cut lines on the front";
+    return "Double-sided · corner: " + size + ", no gap · top-left, cut lines on the front";
+  }
+  function duplexNoteParagraph(st) {
+    var press = " At the kiosk: <strong>double-sided, flip on long edge, A4, 100% / actual size</strong>.";
+    if (st.duplex === "spaced") return "Four cards with a " + st.gap + " mm gap, centred on the sheet, with light dashed guides." + press + " Backs swap the left and right columns.";
+    if (st.duplex === "corner-marks") return "Cards touch, in the top-left of each front (5 mm margin). Short trim marks sit in the blank. Trim the right strip, the bottom strip, then the two centre cuts." + press + " Backs sit in the top-right with the columns swapped.";
+    if (st.duplex === "centre-lines") return "Cards touch, centred on the page. Dashed cut lines run along every card edge and out to the paper, on the front only." + press + " Backs are centred too, with the columns swapped.";
+    return "Cards touch, in the top-left of each front (5 mm margin). Dashed cut lines run along every card edge and out to the paper. Trim the right strip, the bottom strip, then the centre lines." + press + " Backs sit in the top-right with the columns swapped, and have no cut lines.";
+  }
+  function duplexCaptions(st) {
+    if (st.duplex === "spaced") return ["Front \u2014 centred, " + st.gap + " mm gaps", "Back \u2014 columns swapped for a long-edge flip"];
+    if (st.duplex === "corner-marks") return ["Front \u2014 top-left, trim marks", "Back \u2014 top-right, columns swapped"];
+    if (st.duplex === "centre-lines") return ["Front \u2014 centred, cut lines", "Back \u2014 centred, columns swapped"];
+    return ["Front \u2014 top-left, cut lines", "Back \u2014 top-right, columns swapped"];
+  }
+  // Where the 2×2 block sits. Corner layouts pack to the top-left on the front and the
+  // top-right on the back. Spaced and centred layouts stay in the middle; a long-edge flip
+  // of a centred block is still centred, so only the columns swap.
+  function duplexBlockBox(st, isBack) {
+    var gap = st.duplex === "spaced" ? st.gap : 0;
+    var bw = 2 * st.cardW + gap;
+    var bh = 2 * st.cardH + gap;
+    var corner = st.duplex === "corner-marks" || st.duplex === "corner-lines";
+    var x = corner ? (isBack ? (DUPLEX_SHEET_W - DUPLEX_EDGE - bw) : DUPLEX_EDGE) : (DUPLEX_SHEET_W - bw) / 2;
+    var y = corner ? DUPLEX_EDGE : (DUPLEX_SHEET_H - bh) / 2;
+    return { x: x, y: y, w: bw, h: bh, gap: gap };
+  }
+  function addDuplexGutterGuides(page, box) {
+    var v = document.createElement("div");
+    v.className = "duplex-guide duplex-guide-v";
+    v.style.left = (box.x + box.w / 2) + "mm";
+    v.style.top = box.y + "mm";
+    v.style.height = box.h + "mm";
+    var h = document.createElement("div");
+    h.className = "duplex-guide duplex-guide-h";
+    h.style.top = (box.y + box.h / 2) + "mm";
+    h.style.left = box.x + "mm";
+    h.style.width = box.w + "mm";
+    page.appendChild(v);
+    page.appendChild(h);
+  }
+  function addDuplexTrimMarks(page, box) {
+    var x0 = box.x, y0 = box.y, x1 = box.x + box.w, y1 = box.y + box.h;
+    var cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    var len = 4, gap = 1.5, stroke = 0.3;
+    var add = function (x, y, w, h) {
+      var d = document.createElement("div");
+      d.className = "duplex-tick";
+      d.style.left = x + "mm";
+      d.style.top = y + "mm";
+      d.style.width = w + "mm";
+      d.style.height = h + "mm";
+      page.appendChild(d);
+    };
+    var blankOnRight = x0 < 20;
+    var side = blankOnRight ? (x1 + gap) : (x0 - gap - len);
+    add(side, y0 - stroke / 2, len, stroke);
+    add(side, cy - stroke / 2, len, stroke);
+    add(side, y1 - stroke / 2, len, stroke);
+    add(x0 - stroke / 2, y1 + gap, stroke, len);
+    add(cx - stroke / 2, y1 + gap, stroke, len);
+    add(x1 - stroke / 2, y1 + gap, stroke, len);
+  }
+  function addDuplexCutLines(page, box) {
+    // Front only. Outer edges and the centre splits, each running out to the paper.
+    var x0 = box.x, y0 = box.y, x1 = box.x + box.w, y1 = box.y + box.h;
+    var inset = 0.4, half = 0.07;
+    var add = function (cls, x, y, size) {
+      var d = document.createElement("div");
+      d.className = "duplex-cut " + cls;
+      d.style.left = x + "mm";
+      d.style.top = y + "mm";
+      if (cls === "duplex-cut-v") d.style.height = size + "mm";
+      else d.style.width = size + "mm";
+      page.appendChild(d);
+    };
+    [x0, (x0 + x1) / 2, x1].forEach(function (x) {
+      add("duplex-cut-v", x - half, inset, DUPLEX_SHEET_H - 2 * inset);
+    });
+    [y0, (y0 + y1) / 2, y1].forEach(function (y) {
+      add("duplex-cut-h", inset, y - half, DUPLEX_SHEET_W - 2 * inset);
+    });
+  }
+  function addDuplexMarks(page, st, box, isBack) {
+    if (!st.cutLines) return;
+    if (st.duplex === "spaced") { addDuplexGutterGuides(page, box); return; }
+    if (st.duplex === "corner-marks") { addDuplexTrimMarks(page, box); return; }
+    if (!isBack) addDuplexCutLines(page, box);
+  }
+  function buildDuplexPage(group, st, isBack) {
+    var box = duplexBlockBox(st, isBack);
+    var page = document.createElement("div");
+    page.className = "print-page duplex-page duplex-" + st.duplex + " " + (isBack ? "duplex-back-page" : "duplex-front-page");
+    page.style.gridTemplateColumns = "repeat(2, " + st.cardW + "mm)";
+    page.style.gridTemplateRows = "repeat(2, " + st.cardH + "mm)";
+    page.style.gap = box.gap + "mm";
+    page.style.justifyContent = "start";
+    page.style.alignContent = "start";
+    page.style.paddingTop = box.y + "mm";
+    page.style.paddingLeft = box.x + "mm";
+    page.style.paddingRight = "0";
+    page.style.paddingBottom = "0";
+    // Front is normal reading order. Back swaps columns (long-edge flip) and keeps the rows.
+    var cols = isBack ? [2, 1, 2, 1] : [1, 2, 1, 2];
+    var rows = [1, 1, 2, 2];
+    for (var n = 0; n < group.length; n++) {
+      var id = group[n];
+      var r = typeof id === "string" ? byId(state.registrants, id) : id;
+      if (!r) continue;
+      var card = isBack ? buildDuplexBack(r, st) : buildLanyardCard(r, st);
+      card.style.gridColumn = String(cols[n]);
+      card.style.gridRow = String(rows[n]);
+      card.setAttribute("data-duplex-id", r.id);
+      card.setAttribute("data-duplex-col", String(cols[n]));
+      card.setAttribute("data-duplex-row", String(rows[n]));
+      page.appendChild(card);
+    }
+    addDuplexMarks(page, st, box, isBack);
+    return page;
+  }
+  function renderDuplexCards(ids, st, container) {
+    applyPrintBox(container, st);
+    var i = 0;
+    while (i < ids.length) {
+      var group = [];
+      for (var k = 0; k < 4 && i < ids.length; k++, i++) group.push(ids[i]);
+      container.appendChild(buildDuplexPage(group, st, false));
+      container.appendChild(buildDuplexPage(group, st, true));
+    }
+  }
+  function tagDuplexPreview(holder, st) {
+    var pages = holder.querySelectorAll(".print-page");
+    var captions = duplexCaptions(st);
+    for (var i = pages.length - 1; i >= 0; i--) {
+      var lab = document.createElement("div");
+      lab.className = "duplex-preview-label";
+      lab.textContent = captions[i] || (i % 2 ? "Back" : "Front");
+      pages[i].parentNode.insertBefore(lab, pages[i]);
+    }
+  }
+
   // Wait for photos on the print sheet before opening the print dialog. A photo that won't load
   // (e.g. a private Drive file) is fetched once through the Sheet script; anything still missing
   // after a few seconds prints as an empty PHOTO box.
@@ -4688,6 +5237,13 @@
     var finish = function () { if (!finished) { finished = true; done(); } };
     var settle = function () { left--; if (left <= 0) finish(); };
     var giveUp = function (img) {
+      if (img.classList && img.classList.contains("duplex-photo")) {
+        var pid = img.getAttribute("data-print-photo-id");
+        var person = pid ? byId(state.registrants, pid) : null;
+        var ph = duplexPlaceholderEl(person ? person.name : "");
+        if (img.parentNode) img.parentNode.replaceChild(ph, img);
+        return;
+      }
       var box = document.createElement("div"); box.className = "fold-photo fold-photo-empty"; box.textContent = "PHOTO";
       if (img.parentNode) img.parentNode.replaceChild(box, img);
     };
@@ -4724,14 +5280,11 @@
     var container = target || document.getElementById("printSheet");
     container.innerHTML = "";
     container.classList.toggle("is-fold", !!st.fold);
+    container.classList.toggle("is-duplex", !!st.duplex);
     if (st.fold) { renderFoldCards(ids, st, container); return; }
+    if (st.duplex) { renderDuplexCards(ids, st, container); return; }
     var g = gridFor(st);
-    container.classList.toggle("no-cut", !st.cutLines);
-    container.style.setProperty("--cw", st.cardW + "mm");
-    container.style.setProperty("--ch", st.cardH + "mm");
-    container.style.setProperty("--qr", st.qr + "mm");
-    container.style.setProperty("--ns", st.nameSize + "pt");
-    container.style.setProperty("--top", st.topPad + "mm");
+    applyPrintBox(container, st);
     var page = null;
     var onPage = 0;
     ids.forEach(function (id) {
@@ -4746,53 +5299,7 @@
         container.appendChild(page);
         onPage = 0;
       }
-      var card = document.createElement("div");
-      card.className = "print-card";
-
-      if (st.showEvent) {
-        var evEl = document.createElement("div"); evEl.className = "print-card-event"; evEl.textContent = "Brisbane YSA Convention 2026";
-        card.appendChild(evEl);
-      }
-      if (r.blank) {
-        // Walk-in card: empty box for them to write their name, then the QR and its code (always shown).
-        card.classList.add("is-blank");
-        var box = document.createElement("div"); box.className = "print-card-namebox";
-        box.innerHTML = "<span>Name</span>";
-        card.appendChild(box);
-        card.appendChild(makeQrCanvas(r.id, 400));
-        var bId = document.createElement("div"); bId.className = "print-card-id"; bId.textContent = r.id;
-        card.appendChild(bId);
-        page.appendChild(card);
-        onPage++;
-        return;
-      }
-      var nameEl = document.createElement("div"); nameEl.className = "print-card-name"; nameEl.textContent = r.name;
-      card.appendChild(nameEl);
-      if (st.showTeam && r.team) {
-        var teamEl = document.createElement("div"); teamEl.className = "print-card-team"; teamEl.textContent = r.team;
-        card.appendChild(teamEl);
-      }
-
-      card.appendChild(makeQrCanvas(r.id, 400));
-
-      if (st.showDietary && r.dietary) {
-        var dietEl = document.createElement("div");
-        dietEl.className = "print-card-dietary";
-        dietEl.innerHTML = "&#127869; DIETARY";
-        card.appendChild(dietEl);
-      }
-      if (st.showAllergy && r.allergy) {
-        var allergyEl = document.createElement("div");
-        allergyEl.className = "print-card-dietary print-card-allergy";
-        allergyEl.innerHTML = "&#9888; ALLERGY";
-        card.appendChild(allergyEl);
-      }
-      if (st.showId) {
-        var idEl = document.createElement("div"); idEl.className = "print-card-id"; idEl.textContent = r.id;
-        card.appendChild(idEl);
-      }
-
-      page.appendChild(card);
+      page.appendChild(buildLanyardCard(r, st));
       onPage++;
     });
   }
@@ -4807,26 +5314,67 @@
     var sample = state.registrants.filter(function (r) { return !r.walkin; }).slice(0, perPage);
     return { ids: sample.map(function (r) { return r.id; }), sample: true, total: 0 };
   }
+  var duplexPreviewToken = 0;
+  function scheduleDuplexPreviewPhotos(ids, st) {
+    var missing = false;
+    ids.forEach(function (id) {
+      var r = byId(state.registrants, id);
+      if (r && r.photo && printPhotoCache[photoCacheKey(r)] === undefined) missing = true;
+    });
+    if (!missing) return;
+    var token = ++duplexPreviewToken;
+    prepareDuplexPhotos(ids, st, function () {
+      if (token !== duplexPreviewToken) return;
+      if (view.screen === "tab" && view.activeTab === "print" && PSCOPE.lanyard.st.duplex) {
+        setTimeout(function () { if (!renderPrintPreview.busy) renderPrintPreview(); }, 0);
+      }
+    });
+  }
   function renderPrintPreview() {
+    // Setting the preview height can show a scrollbar and fire window "resize" mid-render.
+    // Ignore that re-entry so the preview can't call itself until this pass finishes.
+    if (renderPrintPreview.busy) return;
+    renderPrintPreview.busy = true;
+    try {
     var frame = document.getElementById("printPreview");
     if (!frame) return;
     var st = PSCOPE.lanyard.st, g = gridFor(st);
-    var pick = previewPeople(g.perPage);
+    var pick = previewPeople(st.duplex ? 4 : g.perPage);
+    var ids = pick.ids.slice(0, st.duplex ? 4 : g.perPage);
+    if (st.duplex && !pick.sample) {
+      ids = duplexJob(Array.from(view.selected)).ids.slice(0, 4);
+      if (!ids.length) {
+        pick = previewPeople(4);
+        ids = pick.ids.slice(0, 4);
+      }
+    }
     var holder = document.createElement("div");
     holder.className = "print-preview-holder";
-    renderPrintCards(pick.ids.slice(0, g.perPage), st, holder);
+    renderPrintCards(ids, st, holder);
+    if (st.duplex) tagDuplexPreview(holder, st);
     frame.innerHTML = "";
     frame.appendChild(holder);
     var scale = frame.clientWidth / (210 * MM_PX);
+    if (!isFinite(scale) || scale <= 0) scale = 0.45;
     holder.style.transform = "scale(" + scale + ")";
-    frame.style.height = Math.round(297 * MM_PX * scale) + "px";
+    frame.style.height = Math.max(1, Math.round(holder.offsetHeight * scale)) + "px";
     var head = document.getElementById("printPreviewInfo");
     if (head) {
-      var pages = pick.total ? Math.ceil(pick.total / g.perPage) : 0;
-      head.textContent = pick.sample
-        ? "Example page with the first " + Math.min(g.perPage, pick.ids.length) + " people. Tick people to preview them."
-        : "Page 1 of " + pages + " · " + pick.total + " selected";
+      if (st.duplex) {
+        var job = duplexJob(Array.from(view.selected));
+        var sheets = pick.sample ? 0 : Math.ceil(job.ids.length / 4);
+        head.textContent = pick.sample
+          ? "Example front and back. Tick people to preview them."
+          : "Front and back · " + sheets + (sheets === 1 ? " sheet" : " sheets") + " this PDF · " + view.selected.size + " selected";
+      } else {
+        var pages = pick.total ? Math.ceil(pick.total / g.perPage) : 0;
+        head.textContent = pick.sample
+          ? "Example page with the first " + Math.min(g.perPage, pick.ids.length) + " people. Tick people to preview them."
+          : "Page 1 of " + pages + " · " + pick.total + " selected";
+      }
     }
+    if (st.duplex) scheduleDuplexPreviewPhotos(ids, st);
+    } finally { renderPrintPreview.busy = false; }
   }
   window.addEventListener("resize", function () {
     if (view.screen === "tab" && view.activeTab === "print") renderPrintPreview();
@@ -4834,10 +5382,15 @@
 
   function finishPrint(ids) {
     lastPrintedBatch = ids.slice();
-    view.printToast = ids.length + (ids.length === 1 ? " lanyard marked as printed." : " lanyards marked as printed.");
-    view.selected = new Set();
+    var keepRest = !!(PSCOPE.lanyard.st.duplex && view.selected.size > ids.length);
+    ids.forEach(function (id) { view.selected.delete(id); });
+    if (!keepRest) view.selected = new Set();
+    var remaining = view.selected.size;
+    view.printToast = ids.length + (ids.length === 1 ? " lanyard marked as printed." : " lanyards marked as printed.") +
+      (remaining ? " " + remaining + " still selected — print the next batch." : "");
+    view.printBusy = false;
     document.body.classList.add("printing");
-    if (PSCOPE.lanyard.st.fold) {
+    if (PSCOPE.lanyard.st.fold || PSCOPE.lanyard.st.duplex) {
       var doneMsg = view.printToast;
       whenPrintPhotosReady(function () { view.printToast = doneMsg; window.print(); });
       return;
@@ -4845,10 +5398,7 @@
     window.print();
   }
 
-  function generateAndPrint() {
-    var ids = Array.from(view.selected);
-    if (!ids.length) return;
-    renderPrintCards(ids, PSCOPE.lanyard.st);
+  function markPrintedThen(ids) {
     if (BACKEND_URL) {
       setConnStatus("Marking printed…", false);
       apiPost({ action: "markPrinted", ids: ids }).then(function (res) {
@@ -4871,6 +5421,31 @@
       if (r) { r.qrPrinted = true; r.qrPrintedAt = nowTime(); }
     });
     finishPrint(ids);
+  }
+
+  function generateAndPrint() {
+    var ids = Array.from(view.selected);
+    if (!ids.length || view.printBusy) return;
+    var st = PSCOPE.lanyard.st;
+    if (st.duplex) {
+      ids = duplexJob(ids).ids;
+      if (!ids.length) return;
+      view.printBusy = true;
+      view.printToast = "Preparing photos\u2026";
+      render();
+      prepareDuplexPhotos(ids, st, function () {
+        view.printToast = "";
+        renderPrintCards(ids, st);
+        markPrintedThen(ids);
+      }, function (done, total) {
+        view.printToast = "Preparing photos\u2026 " + done + " of " + total;
+        var toast = document.querySelector("#screen .toast");
+        if (toast) toast.textContent = view.printToast;
+      });
+      return;
+    }
+    renderPrintCards(ids, st);
+    markPrintedThen(ids);
   }
 
   // Print tab "Reset printing": everyone back to not printed (walk-ins keep their blank card).
@@ -5471,6 +6046,18 @@
           }).join("")
         : '<div class="empty-note">No registrants match &ldquo;' + esc(view.printSearch) + '&rdquo;.</div>';
 
+      var lanyardSt = PSCOPE.lanyard.st;
+      var selectedIds = Array.from(view.selected);
+      var printCount = lanyardSt.duplex ? duplexJob(selectedIds).ids.length : selectedIds.length;
+      var duplexNote = "";
+      if (lanyardSt.duplex) {
+        duplexNote = '<div class="duplex-note">' +
+          '<div class="duplex-note-title">Officeworks double-sided</div>' +
+          '<p>' + duplexNoteParagraph(lanyardSt) + '</p>' +
+          '<label class="duplex-batch-label">People per PDF<input id="duplexBatchCount" type="number" min="1" max="1200" step="1" inputmode="numeric" value="' + (parseInt(view.printBatchCount, 10) || 200) + '"></label>' +
+          '<p class="duplex-note-meta' + (selectedIds.length && duplexJob(selectedIds).capped ? ' is-warn' : '') + '" id="duplexBatchMeta">' + esc(duplexBatchMetaText()) + '</p>' +
+        '</div>';
+      }
       el.innerHTML =
         '<div class="screen-head-row">' +
           '<h2 class="screen-title">Print lanyards</h2>' +
@@ -5479,7 +6066,8 @@
         (view.printToast ? '<div class="toast">' + esc(view.printToast) + '</div>' : '') +
         '<div class="print-layout">' +
         '<div class="print-col">' +
-        presetPanelHtml("lanyard", view.selected.size) +
+        presetPanelHtml("lanyard", printCount) +
+        duplexNote +
         '<div class="print-toolbar">' +
           '<input class="text-input" id="printSearch" type="text" placeholder="Search by name or ward" value="' + esc(view.printSearch) + '">' +
           '<div class="print-summary">' +
@@ -5493,8 +6081,8 @@
             '<span>' + view.selected.size + ' selected</span>' +
             (view.selected.size ? '<button class="back-link" data-action="clearSelection" type="button">Clear</button>' : '<span></span>') +
           '</div>' +
-          '<button class="btn btn-primary btn-block" data-action="generatePrint" type="button"' + (view.selected.size ? '' : ' disabled') + '>' +
-            'Generate &amp; print (' + view.selected.size + ')' +
+          '<button class="btn btn-primary btn-block" data-action="generatePrint" type="button"' + (printCount && !view.printBusy ? '' : ' disabled') + '>' +
+            (view.printBusy ? 'Preparing photos\u2026' : 'Generate &amp; print (' + printCount + ')') +
           '</button>' +
         '</div>' +
         '</div>' +
@@ -6291,6 +6879,15 @@
   // redraw waits for "change", so the box you're typing in keeps focus).
   document.addEventListener("input", function (e) {
     var tgt = e.target;
+    if (tgt && tgt.id === "duplexBatchCount") {
+      var n = parseInt(tgt.value, 10);
+      if (!isFinite(n) || n < 1) return;
+      view.printBatchCount = Math.min(1200, n);
+      render();
+      var box = document.getElementById("duplexBatchCount");
+      if (box) box.focus();
+      return;
+    }
     if (!tgt || !tgt.getAttribute || !tgt.getAttribute("data-pfield") || tgt.type === "checkbox") return;
     if (pscopeOf(tgt) !== "lanyard" || !document.getElementById("printPreview")) return;
     var f = tgt.getAttribute("data-pfield");

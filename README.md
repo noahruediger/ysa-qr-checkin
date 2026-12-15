@@ -98,6 +98,15 @@ The **Print** tab prints QR lanyard cards (82 × 130 mm, 4 per A4 sheet) with na
 
 The **Fold-over with photo · 2 per page** layout prints each person as a 164 × 130 mm strip: name and QR on the left, their photo on the right. Strips start at the top-left corner of the A4 sheet — cut down the right, along the bottom and between the two people, then fold each in half to get an 82 × 130 mm card with the photo on the back. People without a photo get an empty PHOTO box.
 
+Four **double-sided** layouts print the same 82 × 130 mm cards, four to an A4 sheet, front page then back page. Backs swap the left and right columns so a **long-edge flip** puts each photo behind its QR card. Someone with no photo gets initials and their name. Photos are scaled to about 300 dpi and compressed. **People per PDF** (200 by default) applies to all four, and each batch is marked printed the same way as the other layouts.
+
+- **Double-sided · spaced** — 6 mm gutters, the block centred, light dashed guides.
+- **Double-sided · corner, trim marks** — no gap, block in the top-left of the front and the top-right of the back (5 mm), short trim marks in the blank margin only.
+- **Double-sided · corner, cut lines** — the same corner placement, with dashed cut lines along every card edge running out to the paper, on the front only.
+- **Double-sided · centred, cut lines** — no gap, the block centred both ways (the back stays centred), with the same full cut lines on the front only.
+
+5 mm is the corner inset because office printers usually cannot print the outer 4–5 mm. In the browser print dialog turn off headers and footers, turn on background graphics, and Save as PDF. At the kiosk: **double-sided, flip on long edge, A4, 100% / actual size** (not “fit to page”). Officeworks allows 80 gsm A4 or A3, a PDF up to 50 MB, and no password.
+
 ## Walk-ins
 
 For people who sign up on the day. In **Other → Walk-ins → Print blank cards**, print blank walk-in cards (codes `YSA-A0001` onward, with an empty name box). Scanning a card that isn't linked to anyone opens a sign-up screen: type their name, take their photo, and the card is linked to them. Walk-ins are added as new rows on the Registrants tab (`Walk-in` = Yes) and their photos are saved to a Drive folder called "YSA Walk-in Photos". **Other → Walk-ins** lists them all, with how many blank cards have been printed, signed up and are still blank. The printed count is shared through an `App Settings` tab (created automatically), so every phone shows the same number.
