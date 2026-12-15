@@ -3276,6 +3276,7 @@
       printSearch: "",
       printList: "all",       // "all" | "reprint" | "unprinted" — who the Print tab lists
       regDoneId: null,        // person whose on-the-day registration just landed, so the screen turns green
+      regWatchId: null,       // the person we are waiting on; a background refresh can flip them to green too
       selected: new Set(),
       printToast: "",
       printBusy: false,
@@ -3623,7 +3624,7 @@
     render();
   }
 
-  function backFromScanned() { stopRegPoll(); view.regDoneId = null; view.screen = "tab"; render(); }
+  function backFromScanned() { stopRegPoll(); view.regDoneId = null; view.regWatchId = null; view.screen = "tab"; render(); }
 
   function pinBack() { view.activeTab = "people"; view.screen = "tab"; render(); }
 
@@ -4214,6 +4215,7 @@
     view.screen = "scanned";
     view.registrantId = registrantId;
     var who = byId(state.registrants, registrantId);
+    view.regWatchId = needsSelfReg(who) ? registrantId : null;
     view.scanWarn = fromScanner && who && who.checkedIn && !needsSelfReg(who) ? registrantId : null;
     view.personTab = "checkin";
     render();
@@ -6777,7 +6779,9 @@
       caption.textContent = "The volunteer sees the same result no matter whose phone scanned it — it's read live off the shared Sheet.";
       var r = byId(state.registrants, view.registrantId);
       if (!r) { view.screen = "tab"; return renderScreen(); }
-      if (needsSelfReg(r)) { renderSelfReg(el, caption, r); return; }
+      if (needsSelfReg(r)) { view.regWatchId = r.id; renderSelfReg(el, caption, r); return; }
+      // A list refresh can land the saved form before the QR poll does. Keep the green state.
+      if (view.regWatchId === r.id) { view.regDoneId = r.id; stopRegPoll(); }
 
       var checkinPill = r.checkedIn
         ? '<span class="pill pill-success"><span class="pill-dot"></span>Checked in ' + esc(r.checkedInAt) + '</span>'
@@ -6808,7 +6812,7 @@
       if (flagPills.length) flags = '<div class="flag-row">' + flagPills.join("") + '</div>';
 
       var printNote = r.qrPrinted
-        ? "Lanyard printed " + esc(r.qrPrintedAt)
+        ? ("Lanyard printed" + (r.qrPrintedAt ? " " + esc(r.qrPrintedAt) : ""))
         : "Lanyard not yet printed";
 
       var idCard =

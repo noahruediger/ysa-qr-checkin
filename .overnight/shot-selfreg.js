@@ -173,14 +173,12 @@ async function main() {
     await page.evaluate(() => { document.querySelector('.phone-content').scrollTop = 0; });
     await new Promise(r => setTimeout(r, 250));
     await page.screenshot({ path: path.join(OUT, 'staff-never-registered.png') });
-    await page.evaluate(() => {
-      const sc = document.querySelector('.phone-content');
-      const qr = document.getElementById('regQrBox');
-      const top = qr.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - 24;
-      sc.scrollTop = Math.max(0, top);
+    const qrBox = await page.$('.reg-qr-card');
+    const qrClip = await qrBox.boundingBox();
+    await page.screenshot({
+      path: path.join(OUT, 'staff-registration-qr.png'),
+      clip: { x: qrClip.x, y: Math.max(0, qrClip.y - 8), width: qrClip.width, height: qrClip.height + 8 }
     });
-    await new Promise(r => setTimeout(r, 200));
-    await page.screenshot({ path: path.join(OUT, 'staff-registration-qr.png') });
 
     const link = await page.$eval('#regLinkField', el => el.value);
     if (link.indexOf(origin) !== 0) throw new Error('registration link left the local server: ' + link);
@@ -202,7 +200,7 @@ async function main() {
     }
     await reg.screenshot({ path: path.join(OUT, 'register-empty.png'), fullPage: true });
 
-    const selfie = path.join(OUT, 'selfie-source.png');
+    const selfie = path.join('/tmp', 'selfie-source.png');
     fs.writeFileSync(selfie, PORTRAIT);
     await reg.type('#mobile', '0412 345 678');
     await reg.type('#emergencyName', 'Helena Hale');
@@ -216,10 +214,14 @@ async function main() {
     await reg.screenshot({ path: path.join(OUT, 'register-filled.png'), fullPage: true });
     await reg.click('#submit');
     await reg.waitForFunction(() => document.body.innerText.indexOf('You’re registered') !== -1, { timeout: 8000 });
-
-    await page.waitForFunction(() => !!document.querySelector('.reg-banner.is-done'), { timeout: 12000 });
+    try {
+      await page.waitForFunction(() => /check them in/i.test(document.body.innerText), { timeout: 25000 });
+    } catch (err) {
+      console.log('NO GREEN\n' + await page.evaluate(() => document.getElementById('screen').innerText.slice(0, 700)));
+      throw err;
+    }
     await page.waitForFunction(() => {
-      const img = document.querySelector('.reg-banner.is-done img');
+      var img = document.querySelector('.reg-banner img');
       return img && img.complete && img.naturalWidth > 0;
     }, { timeout: 8000 }).catch(() => {});
     await page.evaluate(() => { document.querySelector('.phone-content').scrollTop = 0; });
