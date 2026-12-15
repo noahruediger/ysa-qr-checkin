@@ -1339,11 +1339,15 @@
   .is-fold .print-card { outline: none; }
   .print-card.is-blank .print-card-id { font-size: 11pt; font-weight: 600; color: #111; }
 
-  /* Double-sided Officeworks layout. The 2×2 block has no gutter. On the front it sits in the
-     top-left with a 5 mm margin; on the back it sits in the top-right (long-edge flip) with the
-     columns swapped. Cut lines are on the front only, along every card edge, and run out to the paper. */
+  /* Double-sided layouts share one renderer. The spaced one keeps the normal card outline
+     and a dashed cross in the gutter. The others are gapless, so the outline is off and the
+     marks (short ticks, or full cut lines) are drawn separately. Cut lines are front-only. */
   .duplex-page { position: relative; box-sizing: border-box; }
-  .duplex-page .print-card { outline: none; }
+  .duplex-page:not(.duplex-spaced) .print-card { outline: none; }
+  .duplex-guide { position: absolute; pointer-events: none; z-index: 2; }
+  .duplex-guide-v { border-left: 0.25mm dashed #b0b0b0; width: 0; }
+  .duplex-guide-h { border-top: 0.25mm dashed #b0b0b0; height: 0; }
+  .duplex-tick { position: absolute; background: #8a8a8a; pointer-events: none; z-index: 2; }
   .duplex-cut { position: absolute; pointer-events: none; z-index: 3; }
   .duplex-cut-v { border-left: 0.4pt dashed #8a8a8a; width: 0; }
   .duplex-cut-h { border-top: 0.4pt dashed #8a8a8a; height: 0; }
@@ -4498,7 +4502,10 @@
     { id: "big1", name: "Big card · 1 per page (A5)", cardW: 148, cardH: 210, gap: 10, qr: 90, nameSize: 40, topPad: 24, cutLines: true, showEvent: true, showTeam: true, showDietary: true, showId: true },
     { id: "proof", name: "Draft proof · small, saves paper", cardW: 56, cardH: 80, gap: 6, qr: 34, nameSize: 13, topPad: 8, cutLines: true, showEvent: false, showTeam: false, showDietary: true, showId: true },
     { id: "fold2", name: "Fold-over with photo · 2 per page", fold: true, cardW: 82, cardH: 130, gap: 0, qr: 50, nameSize: 22, topPad: 17, cutLines: true, showEvent: true, showTeam: false, showDietary: false, showId: true },
-    { id: "duplex4", name: "Double-sided photo · 4 per page", duplex: true, cardW: 82, cardH: 130, gap: 0, qr: 50, nameSize: 22, topPad: 17, cutLines: true, showEvent: true, showTeam: false, showDietary: true, showId: true },
+    { id: "duplex-spaced", name: "Double-sided · spaced", duplex: "spaced", cardW: 82, cardH: 130, gap: 6, qr: 50, nameSize: 22, topPad: 17, cutLines: true, showEvent: true, showTeam: false, showDietary: true, showId: true },
+    { id: "duplex-corner-marks", name: "Double-sided · corner, trim marks", duplex: "corner-marks", cardW: 82, cardH: 130, gap: 0, qr: 50, nameSize: 22, topPad: 17, cutLines: true, showEvent: true, showTeam: false, showDietary: true, showId: true },
+    { id: "duplex-corner-lines", name: "Double-sided · corner, cut lines", duplex: "corner-lines", cardW: 82, cardH: 130, gap: 0, qr: 50, nameSize: 22, topPad: 17, cutLines: true, showEvent: true, showTeam: false, showDietary: true, showId: true },
+    { id: "duplex-centre-lines", name: "Double-sided · centred, cut lines", duplex: "centre-lines", cardW: 82, cardH: 130, gap: 0, qr: 50, nameSize: 22, topPad: 17, cutLines: true, showEvent: true, showTeam: false, showDietary: true, showId: true },
     { id: "walkin4", name: "Walk-in card 82×130 · 4 per page", cardW: 82, cardH: 130, gap: 10, qr: 50, nameSize: 26, topPad: 17, cutLines: true, showEvent: true, showTeam: false, showDietary: false, showId: true }
   ];
   var PRESET_FIELDS = ["cardW", "cardH", "gap", "qr", "nameSize", "topPad", "cutLines", "showEvent", "showTeam", "showDietary", "showAllergy", "showId", "fold", "duplex"];
@@ -4525,20 +4532,25 @@
     } catch (e) { /* fine without persistence */ }
   }
   function num(v, lo, hi, dflt) { v = parseFloat(v); if (!isFinite(v)) v = dflt; return Math.min(hi, Math.max(lo, v)); }
+  function duplexKind(v) {
+    if (v === "spaced" || v === "corner-marks" || v === "corner-lines" || v === "centre-lines") return v;
+    if (v === true || v === "true") return "corner-lines";
+    return "";
+  }
   function normalizeSettings(o) {
     // fold-over cards: each person is two panels side by side (front | photo), so a panel is at most half the page wide.
-    // duplex: 2×2 with no gutter. 5 mm on the tight edges (left/top on the front, right/top on the back)
-    // so a long-edge flip still keeps every card off the unprintable strip.
-    var duplex = !!o.duplex;
-    var fold = !!o.fold && !duplex;
-    var gap = duplex ? 0 : num(o.gap, 0, 30, 10);
+    // duplex kinds share the 2×2 card. Spaced keeps a gutter; the others are gapless so a long-edge
+    // flip still has 5 mm clear of the unprintable strip on the tight edges.
+    var kind = duplexKind(o.duplex);
+    var fold = !!o.fold && !kind;
+    var gap = kind === "spaced" ? num(o.gap, 0, 16, 6) : (kind ? 0 : num(o.gap, 0, 30, 10));
     var edge = 5;
     var boxH = 296; // .print-page height, a hair under A4 so a full sheet doesn't spill an extra blank page
-    var maxW = duplex ? (PAGE.w - 2 * edge) / 2 : (fold ? PAGE.w / 2 : PAGE.w - 2 * PAGE.margin);
-    var maxH = duplex ? (boxH - 2 * edge) / 2 : (PAGE.h - 2 * PAGE.margin);
+    var maxW = kind ? (PAGE.w - 2 * edge - gap) / 2 : (fold ? PAGE.w / 2 : PAGE.w - 2 * PAGE.margin);
+    var maxH = kind ? (boxH - 2 * edge - gap) / 2 : (PAGE.h - 2 * PAGE.margin);
     return {
       fold: fold,
-      duplex: duplex,
+      duplex: kind,
       cardW: num(o.cardW, 30, maxW, 82),
       cardH: num(o.cardH, 30, maxH, 130),
       gap: gap,
@@ -4639,7 +4651,7 @@
     var summary = (st.fold
         ? "Fold-over: " + st.cardW + " × " + st.cardH + " mm folded, photo on the back · " + g.perPage + " people per A4 page"
         : st.duplex
-        ? "Double-sided: " + st.cardW + " × " + st.cardH + " mm, no gap · top-left on the front, 5 mm margin, blank on the right and bottom"
+        ? duplexBlurb(st)
         : st.cardW + " × " + st.cardH + " mm cards · " + g.perPage + " per A4 page (" + g.cols + " × " + g.rows + ")") +
       pageBit +
       (mod ? ' <span class="is-mod">· unsaved changes</span>' : '');
@@ -4655,7 +4667,7 @@
           '<div class="preset-grid">' +
             numField("cardW", "Card width", "mm") + numField("cardH", "Card height", "mm") +
             numField("qr", "QR size", "mm") + numField("nameSize", isWalkin ? "Name box size" : "Name size", "pt") +
-            numField("topPad", "Top space", "mm") + ((st.fold || st.duplex) ? '' : numField("gap", "Gap between", "mm")) +
+            numField("topPad", "Top space", "mm") + ((st.fold || (st.duplex && st.duplex !== "spaced")) ? '' : numField("gap", "Gap between", "mm")) +
           '</div>' +
           '<div class="preset-toggles">' +
             (isWalkin
@@ -5067,16 +5079,80 @@
   // 4–5 mm. 5 mm keeps the cards clear of that strip. 4 mm would only save a millimetre and can
   // clip on a machine whose unprintable edge is 5 mm.
   var DUPLEX_EDGE = 5;
-  function addDuplexCutLines(page, st) {
-    // Front only. Three verticals and three horizontals: the outer edges of the block and the
-    // centre splits. Each one runs along that edge and continues out to the paper so a ruler
-    // or guillotine can be lined up in the blank. Backs are left clear so a line can't cross a photo.
-    var bw = 2 * st.cardW, bh = 2 * st.cardH;
-    var x0 = DUPLEX_EDGE, y0 = DUPLEX_EDGE;
-    var x1 = x0 + bw, y1 = y0 + bh;
-    var inset = 0.4; // just inside the sheet so the stroke isn't clipped by the page
-    var half = 0.07; // half of the 0.4pt stroke, so the line is centred on the card edge
-    var pageW = 210, pageH = 296;
+  var DUPLEX_SHEET_W = 210;
+  var DUPLEX_SHEET_H = 296;
+  function duplexBlurb(st) {
+    var size = st.cardW + " × " + st.cardH + " mm";
+    if (st.duplex === "spaced") return "Double-sided · spaced: " + size + " · " + st.gap + " mm gutters, centred on the sheet";
+    if (st.duplex === "corner-marks") return "Double-sided · corner: " + size + ", no gap · top-left, trim marks in the margin";
+    if (st.duplex === "centre-lines") return "Double-sided · centred: " + size + ", no gap · cut lines on the front";
+    return "Double-sided · corner: " + size + ", no gap · top-left, cut lines on the front";
+  }
+  function duplexNoteParagraph(st) {
+    var press = " At the kiosk: <strong>double-sided, flip on long edge, A4, 100% / actual size</strong>.";
+    if (st.duplex === "spaced") return "Four cards with a " + st.gap + " mm gap, centred on the sheet, with light dashed guides." + press + " Backs swap the left and right columns.";
+    if (st.duplex === "corner-marks") return "Cards touch, in the top-left of each front (5 mm margin). Short trim marks sit in the blank. Trim the right strip, the bottom strip, then the two centre cuts." + press + " Backs sit in the top-right with the columns swapped.";
+    if (st.duplex === "centre-lines") return "Cards touch, centred on the page. Dashed cut lines run along every card edge and out to the paper, on the front only." + press + " Backs are centred too, with the columns swapped.";
+    return "Cards touch, in the top-left of each front (5 mm margin). Dashed cut lines run along every card edge and out to the paper. Trim the right strip, the bottom strip, then the centre lines." + press + " Backs sit in the top-right with the columns swapped, and have no cut lines.";
+  }
+  function duplexCaptions(st) {
+    if (st.duplex === "spaced") return ["Front \u2014 centred, " + st.gap + " mm gaps", "Back \u2014 columns swapped for a long-edge flip"];
+    if (st.duplex === "corner-marks") return ["Front \u2014 top-left, trim marks", "Back \u2014 top-right, columns swapped"];
+    if (st.duplex === "centre-lines") return ["Front \u2014 centred, cut lines", "Back \u2014 centred, columns swapped"];
+    return ["Front \u2014 top-left, cut lines", "Back \u2014 top-right, columns swapped"];
+  }
+  // Where the 2×2 block sits. Corner layouts pack to the top-left on the front and the
+  // top-right on the back. Spaced and centred layouts stay in the middle; a long-edge flip
+  // of a centred block is still centred, so only the columns swap.
+  function duplexBlockBox(st, isBack) {
+    var gap = st.duplex === "spaced" ? st.gap : 0;
+    var bw = 2 * st.cardW + gap;
+    var bh = 2 * st.cardH + gap;
+    var corner = st.duplex === "corner-marks" || st.duplex === "corner-lines";
+    var x = corner ? (isBack ? (DUPLEX_SHEET_W - DUPLEX_EDGE - bw) : DUPLEX_EDGE) : (DUPLEX_SHEET_W - bw) / 2;
+    var y = corner ? DUPLEX_EDGE : (DUPLEX_SHEET_H - bh) / 2;
+    return { x: x, y: y, w: bw, h: bh, gap: gap };
+  }
+  function addDuplexGutterGuides(page, box) {
+    var v = document.createElement("div");
+    v.className = "duplex-guide duplex-guide-v";
+    v.style.left = (box.x + box.w / 2) + "mm";
+    v.style.top = box.y + "mm";
+    v.style.height = box.h + "mm";
+    var h = document.createElement("div");
+    h.className = "duplex-guide duplex-guide-h";
+    h.style.top = (box.y + box.h / 2) + "mm";
+    h.style.left = box.x + "mm";
+    h.style.width = box.w + "mm";
+    page.appendChild(v);
+    page.appendChild(h);
+  }
+  function addDuplexTrimMarks(page, box) {
+    var x0 = box.x, y0 = box.y, x1 = box.x + box.w, y1 = box.y + box.h;
+    var cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    var len = 4, gap = 1.5, stroke = 0.3;
+    var add = function (x, y, w, h) {
+      var d = document.createElement("div");
+      d.className = "duplex-tick";
+      d.style.left = x + "mm";
+      d.style.top = y + "mm";
+      d.style.width = w + "mm";
+      d.style.height = h + "mm";
+      page.appendChild(d);
+    };
+    var blankOnRight = x0 < 20;
+    var side = blankOnRight ? (x1 + gap) : (x0 - gap - len);
+    add(side, y0 - stroke / 2, len, stroke);
+    add(side, cy - stroke / 2, len, stroke);
+    add(side, y1 - stroke / 2, len, stroke);
+    add(x0 - stroke / 2, y1 + gap, stroke, len);
+    add(cx - stroke / 2, y1 + gap, stroke, len);
+    add(x1 - stroke / 2, y1 + gap, stroke, len);
+  }
+  function addDuplexCutLines(page, box) {
+    // Front only. Outer edges and the centre splits, each running out to the paper.
+    var x0 = box.x, y0 = box.y, x1 = box.x + box.w, y1 = box.y + box.h;
+    var inset = 0.4, half = 0.07;
     var add = function (cls, x, y, size) {
       var d = document.createElement("div");
       d.className = "duplex-cut " + cls;
@@ -5086,32 +5162,32 @@
       else d.style.width = size + "mm";
       page.appendChild(d);
     };
-    [x0, x0 + st.cardW, x1].forEach(function (x) {
-      add("duplex-cut-v", x - half, inset, pageH - 2 * inset);
+    [x0, (x0 + x1) / 2, x1].forEach(function (x) {
+      add("duplex-cut-v", x - half, inset, DUPLEX_SHEET_H - 2 * inset);
     });
-    [y0, y0 + st.cardH, y1].forEach(function (y) {
-      add("duplex-cut-h", inset, y - half, pageW - 2 * inset);
+    [y0, (y0 + y1) / 2, y1].forEach(function (y) {
+      add("duplex-cut-h", inset, y - half, DUPLEX_SHEET_W - 2 * inset);
     });
   }
+  function addDuplexMarks(page, st, box, isBack) {
+    if (!st.cutLines) return;
+    if (st.duplex === "spaced") { addDuplexGutterGuides(page, box); return; }
+    if (st.duplex === "corner-marks") { addDuplexTrimMarks(page, box); return; }
+    if (!isBack) addDuplexCutLines(page, box);
+  }
   function buildDuplexPage(group, st, isBack) {
+    var box = duplexBlockBox(st, isBack);
     var page = document.createElement("div");
-    page.className = "print-page duplex-page " + (isBack ? "duplex-back-page" : "duplex-front-page");
+    page.className = "print-page duplex-page duplex-" + st.duplex + " " + (isBack ? "duplex-back-page" : "duplex-front-page");
     page.style.gridTemplateColumns = "repeat(2, " + st.cardW + "mm)";
     page.style.gridTemplateRows = "repeat(2, " + st.cardH + "mm)";
-    page.style.gap = "0";
+    page.style.gap = box.gap + "mm";
+    page.style.justifyContent = "start";
     page.style.alignContent = "start";
-    page.style.paddingTop = DUPLEX_EDGE + "mm";
+    page.style.paddingTop = box.y + "mm";
+    page.style.paddingLeft = box.x + "mm";
+    page.style.paddingRight = "0";
     page.style.paddingBottom = "0";
-    if (isBack) {
-      // Long-edge flip mirrors left and right, so the block moves to the top-right.
-      page.style.justifyContent = "end";
-      page.style.paddingRight = DUPLEX_EDGE + "mm";
-      page.style.paddingLeft = "0";
-    } else {
-      page.style.justifyContent = "start";
-      page.style.paddingLeft = DUPLEX_EDGE + "mm";
-      page.style.paddingRight = "0";
-    }
     // Front is normal reading order. Back swaps columns (long-edge flip) and keeps the rows.
     var cols = isBack ? [2, 1, 2, 1] : [1, 2, 1, 2];
     var rows = [1, 1, 2, 2];
@@ -5127,7 +5203,7 @@
       card.setAttribute("data-duplex-row", String(rows[n]));
       page.appendChild(card);
     }
-    if (st.cutLines && !isBack) addDuplexCutLines(page, st);
+    addDuplexMarks(page, st, box, isBack);
     return page;
   }
   function renderDuplexCards(ids, st, container) {
@@ -5140,9 +5216,9 @@
       container.appendChild(buildDuplexPage(group, st, true));
     }
   }
-  function tagDuplexPreview(holder) {
+  function tagDuplexPreview(holder, st) {
     var pages = holder.querySelectorAll(".print-page");
-    var captions = ["Front \u2014 top-left, no gaps", "Back \u2014 top-right, columns swapped for a long-edge flip"];
+    var captions = duplexCaptions(st);
     for (var i = pages.length - 1; i >= 0; i--) {
       var lab = document.createElement("div");
       lab.className = "duplex-preview-label";
@@ -5275,7 +5351,7 @@
     var holder = document.createElement("div");
     holder.className = "print-preview-holder";
     renderPrintCards(ids, st, holder);
-    if (st.duplex) tagDuplexPreview(holder);
+    if (st.duplex) tagDuplexPreview(holder, st);
     frame.innerHTML = "";
     frame.appendChild(holder);
     var scale = frame.clientWidth / (210 * MM_PX);
@@ -5977,7 +6053,7 @@
       if (lanyardSt.duplex) {
         duplexNote = '<div class="duplex-note">' +
           '<div class="duplex-note-title">Officeworks double-sided</div>' +
-          '<p>Cards touch, in the top-left of each front (5 mm margin). Grey cut lines run along every card edge and out to the paper. Trim the right strip, trim the bottom strip, then the centre vertical and horizontal lines. At the kiosk: <strong>double-sided, flip on long edge, A4, 100% / actual size</strong>. Backs sit in the top-right with the columns swapped, and have no cut lines, so a line can&rsquo;t cross a photo.</p>' +
+          '<p>' + duplexNoteParagraph(lanyardSt) + '</p>' +
           '<label class="duplex-batch-label">People per PDF<input id="duplexBatchCount" type="number" min="1" max="1200" step="1" inputmode="numeric" value="' + (parseInt(view.printBatchCount, 10) || 200) + '"></label>' +
           '<p class="duplex-note-meta' + (selectedIds.length && duplexJob(selectedIds).capped ? ' is-warn' : '') + '" id="duplexBatchMeta">' + esc(duplexBatchMetaText()) + '</p>' +
         '</div>';
