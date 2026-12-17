@@ -32,6 +32,7 @@ var LOG_LABELS = {
   checkin: 'Checked in', uncheckin: 'Check-in undone', setLost: 'Lost flag', toggleLost: 'Lost flag',
   markPrinted: 'Lanyards printed', markPickedUp: 'Airport pickup',
   markTask: 'Check-in list', resetPrinted: 'Reset printing', resetCheckins: 'Reset check-in data', registerWalkin: 'Walk-in signed up',
+  resetWalkins: 'Reset scanned walk-ins',
   regSubmit: 'Self-registered', clearReprint: 'Reprint done'
 };
 
@@ -46,6 +47,7 @@ function logAction_(body, out) {
     else if (a === 'markPrinted') detail = (body.ids ? body.ids.length : 1) + ' card(s)';
     else if (a === 'resetPrinted') detail = (out.reset || 0) + ' reset';
     else if (a === 'resetCheckins' && out.counts) detail = out.counts.checkedIn + ' check-ins, ' + out.counts.pack + ' packs, ' + out.counts.shirt + ' shirts, ' + out.counts.pickedUp + ' pickups';
+    else if (a === 'resetWalkins') detail = (out.deleted || 0) + ' walk-in row' + ((out.deleted || 0) === 1 ? '' : 's') + ' deleted, ' + (out.photosTrashed || 0) + ' photo' + ((out.photosTrashed || 0) === 1 ? '' : 's') + ' trashed';
     else if (a === 'regSubmit') detail = 'On-the-day registration';
     else if (a === 'clearReprint') detail = 'Reprint marked done';
     var ids = a === 'markPrinted' || a === 'resetCheckins' ? '' : String(body.id || (r && r.id) || '');

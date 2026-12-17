@@ -329,6 +329,81 @@ t('blank Staff, Log and Problems rows are skipped and new rows append after real
   assert.ok(ssheet[1].every(v => String(v || '').trim() === ''));
 });
 
+t('reset scanned walk-ins deletes YSA-A rows bottom-up, trashes photos, keeps the printed count', () => {
+  const g = fresh();
+  g._props.ACCESS_CODE = '4321';
+  assert.strictEqual(g.post({ action: 'resetWalkins', by: 'Ella' }).error, 'locked');
+  const photo = 'data:image/jpeg;base64,' + Buffer.from('hello-photo').toString('base64');
+  const signed = g.post({ action: 'registerWalkin', key: '4321', id: 'YSA-A0001', name: 'Ada Walk', ward: 'Test Ward', photo: photo, by: 'Ella', deviceId: 'D1' });
+  assert.ok(signed.ok, JSON.stringify(signed));
+  const signed2 = g.post({ action: 'registerWalkin', key: '4321', id: 'ysa-a0004', name: 'Ben Walk', by: 'Ella' });
+  assert.ok(signed2.ok, JSON.stringify(signed2));
+  assert.ok(g.post({ action: 'walkinPrinted', key: '4321', to: 12 }).ok);
+
+  const sh = g._ss.getSheetByName('Registrants');
+  const rows = sh._data();
+  const head = rows[0].map(h => String(h).trim());
+  const qr = head.indexOf('QR ID');
+  const photoCol = head.indexOf('Photo URL');
+  const walkCol = head.indexOf('Walk-in');
+  assert.ok(qr >= 0 && photoCol >= 0 && walkCol >= 0);
+  const rowA = rows.find(r => String(r[qr]).trim().toUpperCase() === 'YSA-A0001');
+  const fileId = (String(rowA[photoCol]).match(/\/d\/([a-zA-Z0-9_-]+)/) || [])[1];
+  assert.ok(fileId, rowA[photoCol]);
+  // A normal registrant flagged Walk-in must stay. Only YSA-A#### rows are removed.
+  const regular = rows.find(r => String(r[qr]).trim() === 'YSA-0001');
+  regular[walkCol] = 'Yes';
+  // A scanned card whose Drive file is already gone, spliced between real people.
+  const missingId = 'MISSINGFILEIDMISSINGFILEID';
+  g._missingFiles[missingId] = true;
+  const mid = rows[2].slice();
+  mid[qr] = 'YSA-A0002';
+  mid[photoCol] = 'https://drive.google.com/file/d/' + missingId + '/view?usp=sharing';
+  mid[walkCol] = 'Yes';
+  rows.splice(3, 0, mid);
+  // Not a walk-in card code, even if it looks close.
+  const decoy = rows[2].slice();
+  decoy[qr] = 'YSA-B0001';
+  decoy[photoCol] = 'https://drive.google.com/file/d/' + fileId + '/view';
+  rows.push(decoy);
+  const rowLate = rows.find(r => String(r[qr]).trim().toUpperCase() === 'YSA-A0004');
+  rowLate[photoCol] = 'https://example.com/not-a-drive-photo.jpg';
+
+  const beforeIds = g.get({ action: 'list', key: '4321' }).registrants.map(x => x.id);
+  assert.ok(beforeIds.includes('YSA-A0001') && beforeIds.includes('YSA-A0002') && beforeIds.includes('YSA-A0004'));
+  assert.strictEqual(g.get({ action: 'list', key: '4321' }).walkinPrintedTo, 12);
+
+  const res = g.post({ action: 'resetWalkins', key: '4321', by: 'Ella', deviceId: 'D1' });
+  assert.ok(res.ok, JSON.stringify(res));
+  assert.strictEqual(res.deleted, 3);
+  assert.strictEqual(res.photosTrashed, 1, 'only the file that still existed');
+  assert.strictEqual(g._driveFiles[fileId].trashed, true);
+  const deletedRows = sh._deletedRows.slice();
+  for (let i = 1; i < deletedRows.length; i++) assert.ok(deletedRows[i] < deletedRows[i - 1], 'bottom to top ' + deletedRows.join(','));
+
+  const after = g.get({ action: 'list', key: '4321' });
+  const ids = after.registrants.map(x => x.id);
+  assert.ok(!ids.some(id => /^YSA-A\d{4}$/.test(id)), ids.filter(id => id.indexOf('YSA-A') === 0).join(','));
+  assert.ok(ids.includes('YSA-0001'), 'regular walk-in-flagged row kept');
+  assert.ok(ids.includes('YSA-B0001'), 'non-matching code kept');
+  assert.strictEqual(after.walkinPrintedTo, 12);
+  const settings = g._ss.getSheetByName('App Settings')._data();
+  const setting = settings.find(r => String(r[0]).indexOf('Walk-in cards printed') === 0);
+  assert.strictEqual(String(setting[1]), '12');
+
+  const log = g._ss.getSheetByName('Log')._data();
+  const resetRows = log.filter(r => String(r[3]) === 'Reset scanned walk-ins');
+  assert.strictEqual(resetRows.length, 1);
+  assert.strictEqual(resetRows[0][1], 'Ella');
+  assert.strictEqual(resetRows[0][6], '3 walk-in rows deleted, 1 photo trashed');
+  const feed = g.get({ action: 'rev', feed: '0', key: '4321' }).feed;
+  assert.ok(feed.some(ev => ev.a === 'resetWalkins' && ev.d === '3 scanned walk-in cards reset' && ev.by === 'Ella'));
+
+  const again = g.post({ action: 'registerWalkin', key: '4321', id: 'YSA-A0001', name: 'Cara Again', by: 'Ella' });
+  assert.ok(again.ok, JSON.stringify(again));
+  assert.strictEqual(g.get({ action: 'list', key: '4321' }).walkinPrintedTo, 12);
+});
+
 if (require.main === module) {
   const extra = process.argv[2]; if (extra) require(require('path').resolve(extra));
 }

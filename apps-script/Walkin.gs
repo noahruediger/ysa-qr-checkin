@@ -8,6 +8,9 @@
  *
  * Setup: add this file next to Code.gs in the Sheet's Apps Script project (+ next to Files > Script).
  * Code.gs already routes the actions to it. Then Deploy > Manage deployments > Edit > New version.
+ *
+ * resetWalkins_ removes every scanned walk-in row (QR ID YSA-A####) so those physical cards
+ * can be scanned again. It does not change "Walk-in cards printed up to" on App Settings.
  */
 
 var WALKIN_ID_RE = /^YSA-A\d{4}$/;
@@ -135,4 +138,40 @@ function setWalkinPrintedTo_(body) {
   var current = parseInt(sh.getRange(row, 2).getValue(), 10) || 0;
   if (n > current) sh.getRange(row, 2).setValue(n);
   return { ok: true, walkinPrintedTo: Math.max(n, current) };
+}
+
+// Staff action "Reset all scanned walk-in cards".
+// Deletes every Registrants row whose QR ID is YSA-A#### (the cards that have been scanned
+// and signed up), from the bottom of the sheet upward so row numbers don't move under us.
+// Each row's Drive photo is moved to Trash. A missing or already-trashed file is skipped
+// and the row is still deleted. "Walk-in cards printed up to" is not read or written.
+function resetWalkins_(body) {
+  var sh = getSheet_(SHEET_REGISTRANTS);
+  var map = headerMap_(sh);
+  var lastRow = sh.getLastRow();
+  var deleted = 0;
+  var photosTrashed = 0;
+  if (lastRow >= 2 && map['QR ID']) {
+    var n = lastRow - 1;
+    var ids = sh.getRange(2, map['QR ID'], n, 1).getValues();
+    var photos = map['Photo URL'] ? sh.getRange(2, map['Photo URL'], n, 1).getValues() : null;
+    var hits = [];
+    for (var i = 0; i < n; i++) {
+      var id = String(ids[i][0] == null ? '' : ids[i][0]).trim().toUpperCase();
+      if (!WALKIN_ID_RE.test(id)) continue;
+      hits.push({ row: i + 2, photo: photos ? String(photos[i][0] == null ? '' : photos[i][0]) : '' });
+    }
+    for (var j = hits.length - 1; j >= 0; j--) {
+      var fileId = driveIdFrom_(hits[j].photo);
+      if (fileId) {
+        try {
+          DriveApp.getFileById(fileId).setTrashed(true);
+          photosTrashed++;
+        } catch (err) { /* missing or already trashed — still delete the row */ }
+      }
+      sh.deleteRow(hits[j].row);
+      deleted++;
+    }
+  }
+  return { ok: true, deleted: deleted, photosTrashed: photosTrashed };
 }

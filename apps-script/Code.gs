@@ -757,6 +757,12 @@ function handlePost_(body) {
     });
     return commitWrite_(body, walked);
   }
+  if (action === 'resetWalkins') {
+    var wiped = withSheetLock_(function () {
+      return resetWalkins_(body);   // Walkin.gs — does not touch the printed-card counter
+    });
+    return commitWrite_(body, wiped);
+  }
   if (action === 'checkin' || action === 'uncheckin' || action === 'setLost' || action === 'toggleLost' || action === 'markPickedUp' || action === 'markTask' || action === 'clearReprint') {
     return postOneRow_(body);
   }
