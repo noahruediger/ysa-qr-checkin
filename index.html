@@ -1519,10 +1519,6 @@
   .walkin-photo-text { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; font-size: 12px; color: var(--muted); }
   .walkin-photo-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
   .walkin-note { font-size: 11.5px; color: var(--muted); }
-  .walkin-print {
-    display: flex; flex-direction: column; gap: 10px;
-    background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-m); padding: 12px;
-  }
   .walkin-print-head { font-size: 13.5px; font-weight: 600; color: var(--ink); }
   .walkin-print-sub { font-size: 12px; color: var(--muted); margin-top: -6px; }
   .walkin-print-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -1541,6 +1537,44 @@
   .walkin-stat-num { font-size: 28px; font-weight: 600; line-height: 1.1; color: var(--ink); }
   .walkin-stat-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 600; }
   .walkin-stats-range { grid-column: 1 / -1; font-size: 11.5px; color: var(--ink-soft); text-align: center; }
+  .walkin-print-layout { display: flex; flex-direction: column; gap: 12px; }
+  .walkin-print-fields {
+    display: flex; flex-direction: column; gap: 10px;
+    background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-m); padding: 12px;
+  }
+  .walkin-preview { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: min(280px, 100%); }
+  .walkin-preview-kicker { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 600; }
+  .walkin-preview-code { font-size: 18px; font-weight: 600; color: var(--accent-ink); line-height: 1.2; }
+  .walkin-preview-frame {
+    position: relative; overflow: hidden; background: #eceae4; border-radius: 6px;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+  }
+  .walkin-preview-holder { position: absolute; transform-origin: 0 0; }
+  .walkin-preview-holder .print-card { background: #fff; }
+  .walkin-preview-note { font-size: 11.5px; color: var(--muted); max-width: 280px; }
+  .walkin-tools { display: flex; flex-direction: column; gap: 14px; margin: 2px 0 14px; }
+  .walkin-reset {
+    display: flex; flex-direction: column; gap: 8px;
+    padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface-2);
+  }
+  .walkin-reset-head { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+  .walkin-reset-count { font-size: 13px; color: var(--ink); }
+  .walkin-reset-count .mono { font-size: 18px; font-weight: 600; }
+  .walkin-reset .walkin-print-sub { margin-top: 0; }
+  @media (min-width: 980px) {
+    .walkin-print-layout {
+      display: grid;
+      grid-template-columns: minmax(280px, 460px) auto;
+      grid-template-areas: "fields preview" "go preview";
+      gap: 16px 28px;
+      align-items: start;
+    }
+    .walkin-print-fields { grid-area: fields; }
+    .walkin-print-layout > .walkin-preview { grid-area: preview; }
+    .walkin-print-go { grid-area: go; }
+    .walkin-tools { display: grid; grid-template-columns: auto minmax(280px, 480px); gap: 28px; align-items: start; }
+    .walkin-reset { max-width: 480px; }
+  }
   .pill-walkin { background: var(--accent-tint); color: var(--accent-ink); }
 
   /* iPhone Safari zooms the page in whenever a field with text under 16px is tapped, and doesn't zoom
@@ -2198,6 +2232,7 @@
       case "setProblemStatus": what = "Problem status: " + (p.status || ""); who = ""; break;
       case "walkinPrinted": what = "Blank walk-in cards printed"; who = ""; break;
       case "resetPrinted": what = "Reset printing"; who = ""; break;
+      case "resetWalkins": what = "Reset scanned walk-in cards"; who = ""; break;
       case "clearReprint": what = "Marked lanyard reprint done"; break;
       default: what = String(p.action || "Change");
     }
@@ -3291,6 +3326,7 @@
       walkinCount: null,
       walkinsTab: "list",      // Other > Walk-ins: "list" (signed up) | "print" (blank cards)
       walkinToast: "",
+      walkinResetNote: "",     // confirmation after resetting scanned walk-in cards
       confirm: null            // { id, next } while the pickup confirmation prompt is open
     };
   }
@@ -4143,19 +4179,90 @@
     '</div>';
   }
 
+  function scannedWalkinCount() {
+    return state.registrants.filter(function (r) { return isWalkinCode(r.id); }).length;
+  }
+
+  // The card shown in the preview: the first number in the print batch, or the next unused card.
+  function walkinPreviewStart() {
+    if (view.walkinsTab !== "print") return nextWalkinNumber();
+    var startEl = document.getElementById("walkinStart");
+    var start = startEl ? parseInt(startEl.value, 10) : (view.walkinStart || nextWalkinNumber());
+    if (!(start > 0)) start = view.walkinStart || nextWalkinNumber();
+    return Math.max(1, Math.min(9999, start));
+  }
+
+  function walkinPreviewHtml() {
+    var onPrint = view.walkinsTab === "print";
+    var code = walkinCode(onPrint ? (view.walkinStart || nextWalkinNumber()) : nextWalkinNumber());
+    return '<div class="walkin-preview">' +
+      '<div class="walkin-preview-kicker">' + (onPrint ? 'First card in this batch' : 'Next blank card') + '</div>' +
+      '<div class="walkin-preview-code mono" id="walkinPreviewCode">' + esc(code) + '</div>' +
+      '<div class="walkin-preview-frame" id="walkinCardPreview" role="img" aria-label="Preview of blank walk-in card ' + esc(code) + '"></div>' +
+      '<div class="walkin-preview-note">' + (onPrint
+        ? 'Same layout as the card that prints. It updates as you change the start number or the card layout.'
+        : 'Same layout as the card that prints. Open Print blank cards to choose a different number.') + '</div>' +
+    '</div>';
+  }
+
+  // Draws one blank card with the same renderer the print sheet uses, scaled to fit this page.
+  function renderWalkinCardPreview() {
+    var frame = document.getElementById("walkinCardPreview");
+    if (!frame || typeof buildLanyardCard !== "function") return;
+    var start = walkinPreviewStart();
+    var code = walkinCode(start);
+    var codeEl = document.getElementById("walkinPreviewCode");
+    if (codeEl) codeEl.textContent = code;
+    frame.setAttribute("aria-label", "Preview of blank walk-in card " + code);
+    var st = PSCOPE.walkin.st;
+    var holder = document.createElement("div");
+    holder.className = "walkin-preview-holder";
+    applyPrintBox(holder, st);
+    holder.appendChild(buildLanyardCard({ id: code, blank: true }, st));
+    frame.innerHTML = "";
+    frame.appendChild(holder);
+    var pad = 12;
+    var cardPxW = st.cardW * MM_PX;
+    var cardPxH = st.cardH * MM_PX;
+    var box = frame.parentNode;
+    var avail = (box && box.clientWidth ? box.clientWidth : 260) - pad * 2;
+    if (!(avail > 40)) avail = 240;
+    var scale = Math.min(avail / cardPxW, 300 / cardPxH);
+    if (!isFinite(scale) || scale <= 0) scale = 0.55;
+    holder.style.left = pad + "px";
+    holder.style.top = pad + "px";
+    holder.style.transform = "scale(" + scale + ")";
+    frame.style.width = Math.round(cardPxW * scale + pad * 2) + "px";
+    frame.style.height = Math.round(cardPxH * scale + pad * 2) + "px";
+  }
+
+  function walkinResetHtml() {
+    var n = scannedWalkinCount();
+    var noun = n === 1 ? "card has" : "cards have";
+    return '<div class="walkin-reset">' +
+      '<div class="walkin-reset-head">Scanned walk-in cards</div>' +
+      '<div class="walkin-reset-count"><span class="mono">' + n + '</span> walk-in ' + noun + ' been scanned in.</div>' +
+      '<div class="walkin-print-sub">Removes those people so the physical YSA-A cards can be scanned again. Their photos are moved to Trash. Cards already printed stay printed.</div>' +
+      '<button class="btn btn-danger btn-block" data-action="askResetWalkins" type="button">Reset all scanned walk-in cards</button>' +
+    '</div>';
+  }
+
   // ---------- Other > Walk-ins > Print blank cards ----------
   function walkinPrintHtml() {
     var wStart = view.walkinStart || nextWalkinNumber();
     var wCount = view.walkinCount || gridFor(PSCOPE.walkin.st).perPage;
-    return '<div class="walkin-print">' +
-      '<div class="walkin-print-head">Blank walk-in cards</div>' +
-      '<div class="walkin-print-sub">For people signing up on the day. Each card has an empty name box, a QR code and its code (YSA-A0001 onward). Scan one to sign someone up.</div>' +
-      '<div class="walkin-print-grid">' +
-        '<label>Start at number<input class="text-input mono" id="walkinStart" type="number" inputmode="numeric" min="1" max="9999" value="' + wStart + '"></label>' +
-        '<label>How many cards<input class="text-input mono" id="walkinCount" type="number" inputmode="numeric" min="1" max="400" value="' + wCount + '"></label>' +
+    return '<div class="walkin-print-layout">' +
+      '<div class="walkin-print-fields">' +
+        '<div class="walkin-print-head">Blank walk-in cards</div>' +
+        '<div class="walkin-print-sub">For people signing up on the day. Each card has an empty name box, a QR code and its code (YSA-A0001 onward). Scan one to sign someone up.</div>' +
+        '<div class="walkin-print-grid">' +
+          '<label>Start at number<input class="text-input mono" id="walkinStart" type="number" inputmode="numeric" min="1" max="9999" value="' + wStart + '"></label>' +
+          '<label>How many cards<input class="text-input mono" id="walkinCount" type="number" inputmode="numeric" min="1" max="400" value="' + wCount + '"></label>' +
+        '</div>' +
+        '<div class="walkin-print-range mono" id="walkinRange">' + walkinCode(wStart) + ' to ' + walkinCode(Math.min(9999, wStart + wCount - 1)) + '</div>' +
       '</div>' +
-      '<div class="walkin-print-range mono" id="walkinRange">' + walkinCode(wStart) + ' to ' + walkinCode(Math.min(9999, wStart + wCount - 1)) + '</div>' +
-      '<button class="btn btn-primary btn-block" data-action="printBlankCards" type="button">Print blank cards</button>' +
+      walkinPreviewHtml() +
+      '<button class="btn btn-primary btn-block walkin-print-go" data-action="printBlankCards" type="button">Print blank cards</button>' +
     '</div>';
   }
 
@@ -4500,6 +4607,7 @@
     if (c.kind === "deletePreset") { deletePreset(c.scope); return; }
     if (c.kind === "resetPrinted") { resetPrinted(); return; }
     if (c.kind === "resetCheckins") { resetCheckins(); return; }
+    if (c.kind === "resetWalkins") { resetWalkins(); return; }
     if (c.kind === "task") { answerTask(c); return; }
     if (c.kind === "lost") { setLost(c.id, true); return; }
     var r = byId(state.registrants, c.id);
@@ -5948,6 +6056,62 @@
     });
   }
 
+  // Other > Walk-ins: drop every scanned YSA-A#### card so those physical cards can be used again.
+  // The printed-card counter is left as it is, here and on the Sheet.
+  function walkinResetMessage(count, photos) {
+    var cards = count + " scanned walk-in card" + (count === 1 ? "" : "s");
+    var photoBit = typeof photos === "number"
+      ? " " + photos + " photo" + (photos === 1 ? "" : "s") + " moved to Trash."
+      : "";
+    return "Reset " + cards + "." + photoBit + " Those cards can be scanned again. The printed-card count was not changed.";
+  }
+  function clearLocalWalkinCards() {
+    state.registrants = state.registrants.filter(function (r) { return !isWalkinCode(r.id); });
+    var changed = false;
+    Object.keys(localWalkins).forEach(function (id) {
+      if (isWalkinCode(id)) { delete localWalkins[id]; changed = true; }
+    });
+    if (changed) saveLocalWalkins();
+    Object.keys(localTasks).forEach(function (id) { if (isWalkinCode(id)) delete localTasks[id]; });
+    saveLocalTasks();
+    Object.keys(localPicked).forEach(function (id) { if (isWalkinCode(id)) delete localPicked[id]; });
+    saveLocalPicked();
+    var keep = [];
+    memQueue.forEach(function (j) {
+      var p = j.payload || {};
+      if (p.action === "registerWalkin" && isWalkinCode(p.id)) {
+        if (j.resolve) j.resolve({ ok: true, superseded: true });
+      } else keep.push(j);
+    });
+    memQueue = keep;
+    recountPending();
+  }
+  function resetWalkins() {
+    var before = scannedWalkinCount();
+    if (!BACKEND_URL) {
+      clearLocalWalkinCards();
+      view.walkinResetNote = walkinResetMessage(before);
+      render();
+      return;
+    }
+    view.walkinResetNote = "Resetting scanned walk-in cards\u2026";
+    render();
+    apiPost({ action: "resetWalkins" }).then(function (res) {
+      if (res && res.ok) {
+        clearLocalWalkinCards();
+        var count = typeof res.deleted === "number" ? res.deleted : before;
+        view.walkinResetNote = walkinResetMessage(count, res.photosTrashed);
+        if (typeof quietRefresh === "function") quietRefresh().catch(function () {});
+      } else {
+        view.walkinResetNote = "Couldn\u2019t reset scanned walk-in cards (" + friendlyErr(res && res.error) + "). Nothing was changed.";
+      }
+      render();
+    }).catch(function (err) {
+      view.walkinResetNote = "Couldn\u2019t reach the Sheet (" + err + "). Nothing was changed.";
+      render();
+    });
+  }
+
   function resetPrinted() {
     var targets = state.registrants.filter(function (r) { return !r.walkin; });
     var wasPrinted = targets.filter(function (r) { return r.qrPrinted; }).length;
@@ -6326,14 +6490,19 @@
       } else if (view.otherPage === "walkins" && view.walkinsTab === "print") {
         body = walkinStatsHtml() + walkinsTabsHtml() +
           (view.walkinToast ? '<div class="toast">' + esc(view.walkinToast) + '</div>' : '') +
+          (view.walkinResetNote ? '<div class="toast" role="status">' + esc(view.walkinResetNote) + '</div>' : '') +
           presetPanelHtml("walkin", view.walkinCount || gridFor(PSCOPE.walkin.st).perPage) +
-          walkinPrintHtml();
+          walkinPrintHtml() +
+          walkinResetHtml();
       } else if (view.otherPage === "walkins") {
         var walkins = state.registrants.filter(function (r) { return r.walkin; });
         walkins.sort(function (a, b) { return walkinNum(a.id) - walkinNum(b.id) || String(a.id).localeCompare(String(b.id)); });
         var wCheckedIn = walkins.filter(function (r) { return r.checkedIn; }).length;
         var wPending = walkins.filter(function (r) { return localWalkins[r.id] && !localWalkins[r.id].synced && BACKEND_URL; }).length;
-        body = walkinStatsHtml() + walkinsTabsHtml() + (walkins.length
+        body = walkinStatsHtml() + walkinsTabsHtml() +
+          (view.walkinResetNote ? '<div class="toast" role="status">' + esc(view.walkinResetNote) + '</div>' : '') +
+          '<div class="walkin-tools">' + walkinPreviewHtml() + walkinResetHtml() + '</div>' +
+          (walkins.length
           ? '<div class="slot-head"><span class="slot-time">Total walk-ins</span>' +
               '<span class="slot-count"><span class="slot-count-num">' + walkins.length + '</span><span class="slot-count-label">' + wCheckedIn + ' checked in</span></span>' +
             '</div>' +
@@ -6381,17 +6550,27 @@
       }
       // keep the "YSA-A0001 to YSA-A0004" line in step with the two number boxes, without re-rendering
       var updateWalkinRange = function () {
-        var s = parseInt(document.getElementById("walkinStart").value, 10);
-        var c = parseInt(document.getElementById("walkinCount").value, 10);
+        var startEl = document.getElementById("walkinStart");
+        var countEl = document.getElementById("walkinCount");
+        if (!startEl || !countEl) return;
+        var s = parseInt(startEl.value, 10);
+        var c = parseInt(countEl.value, 10);
         if (s > 0) view.walkinStart = s;
         if (c > 0) view.walkinCount = c;
         var rangeEl = document.getElementById("walkinRange");
         if (rangeEl && s > 0 && c > 0) rangeEl.textContent = walkinCode(Math.min(9999, s)) + " to " + walkinCode(Math.min(9999, s + c - 1));
+        renderWalkinCardPreview();
       };
       ["walkinStart", "walkinCount"].forEach(function (fid) {
         var f = document.getElementById(fid);
         if (f) f.addEventListener("input", updateWalkinRange);
       });
+      if (view.otherPage === "walkins") {
+        renderWalkinCardPreview();
+        requestAnimationFrame(function () {
+          if (view.otherPage === "walkins" && document.getElementById("walkinCardPreview")) renderWalkinCardPreview();
+        });
+      }
       return;
     }
 
@@ -7166,6 +7345,34 @@
       }
       return;
     }
+    if (c.kind === "resetWalkins") {
+      var nWalk = scannedWalkinCount();
+      var kept = walkinPrintedTo
+        ? "The printed-card count stays at " + walkinCode(walkinPrintedTo) + "."
+        : "The printed-card count is left as it is.";
+      m.innerHTML =
+        '<div class="modal" role="dialog" aria-modal="true" aria-label="Reset scanned walk-in cards">' +
+          '<h3 class="modal-title">Reset all scanned walk-in cards?</h3>' +
+          '<div class="modal-sub" style="font-size:14px;color:var(--ink);text-align:left">' +
+            '<strong>' + nWalk + '</strong> walk-in card' + (nWalk === 1 ? ' has' : 's have') + ' been scanned in. This removes ' +
+            (nWalk === 1 ? 'that person' : 'those people') + (BACKEND_URL ? ' from this phone and the Sheet' : ' from this phone') +
+            '. Their photos are moved to Trash. ' + kept + ' The physical YSA-A cards can be scanned again. This can\u2019t be undone.' +
+          '</div>' +
+          '<label class="modal-sub" for="resetWalkinInput" style="color:var(--ink)">Type <strong>RESET</strong> to confirm</label>' +
+          '<input class="text-input" id="resetWalkinInput" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" style="font-size:16px;text-align:center" value="' + esc(c.typed || '') + '">' +
+          '<div class="modal-actions">' +
+            '<button class="btn" data-action="confirmNo" type="button">Cancel</button>' +
+            '<button class="btn btn-danger" id="resetWalkinBtn" data-action="confirmYes" type="button"' + (String(c.typed || '').trim().toUpperCase() === 'RESET' ? '' : ' disabled') + '>Reset scanned cards</button>' +
+          '</div>' +
+        '</div>';
+      shell.appendChild(m);
+      var win = document.getElementById("resetWalkinInput"), wbtn = document.getElementById("resetWalkinBtn");
+      if (win && wbtn) {
+        win.addEventListener("input", function () { c.typed = win.value; wbtn.disabled = win.value.trim().toUpperCase() !== "RESET"; });
+        setTimeout(function () { win.focus(); var wv = win.value; win.setSelectionRange(wv.length, wv.length); }, 50);
+      }
+      return;
+    }
     if (c.kind === "resetPrinted") {
       var printedNow = state.registrants.filter(function (x) { return x.qrPrinted && !x.walkin; }).length;
       m.innerHTML =
@@ -7344,6 +7551,7 @@
       else if (action === "closePhoto") { view.photoView = null; render(); }
       else if (action === "askResetPrinted") { view.confirm = { kind: "resetPrinted" }; render(); }
       else if (action === "askResetCheckins") { view.resetNote = ""; view.confirm = { kind: "resetCheckins" }; render(); }
+      else if (action === "askResetWalkins") { view.confirm = { kind: "resetWalkins", typed: "" }; render(); }
       else if (action === "printBlankCards") printBlankCards();
       else if (action === "walkinsTab") { view.walkinsTab = t.getAttribute("data-tab"); view.walkinToast = ""; render(); }
       else if (action === "openSetupCamera") openCamera("setup");

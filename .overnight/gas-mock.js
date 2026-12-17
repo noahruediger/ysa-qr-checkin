@@ -54,6 +54,14 @@ function makeSheet(name, rows, lockState) {
       return rng;
     },
     appendRow: (r) => { const n = sheet.getLastRow(); ensure(n + 1, r.length); data[n] = r.slice(); while (data[n].length < width()) data[n].push(''); sheet._writes = (sheet._writes || 0) + 1; note('append', r.length); },
+    deleteRow: (row) => {
+      if (row < 1 || row > data.length) throw new Error('deleteRow out of range ' + row);
+      sheet._deletedRows = sheet._deletedRows || [];
+      sheet._deletedRows.push(row);
+      data.splice(row - 1, 1);
+      sheet._writes = (sheet._writes || 0) + 1;
+      note('delete', 1);
+    },
     setFrozenRows: () => {}, setColumnWidth: () => {}, clear: () => { data = []; },
     getMaxRows: () => Math.max(1000, data.length), getMaxColumns: () => Math.max(26, width())
   };
@@ -97,7 +105,28 @@ function load(tabs, extraSpreadsheets, opts) {
   const props = {};
   const cache = {};
   const photos = [];
+  const driveFiles = {};
+  const missingFiles = {};
   const fileUrl = opts.photoUrl || 'https://drive.google.com/file/d/FAKEFAKEFAKEFAKEFAKEFAKE/view';
+  function driveIdOf(url) {
+    const m = String(url).match(/\/d\/([a-zA-Z0-9_-]{10,})/) || String(url).match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
+    return m ? m[1] : 'FAKEFAKEFAKEFAKEFAKEFAKE';
+  }
+  function makeDriveFile(id) {
+    if (driveFiles[id]) return driveFiles[id];
+    const file = {
+      id: id,
+      trashed: false,
+      getUrl: function () { return 'https://drive.google.com/file/d/' + id + '/view'; },
+      setTrashed: function (v) { file.trashed = !!v; return file; },
+      getMimeType: function () { return 'image/jpeg'; },
+      getSize: function () { return 1200; },
+      getBlob: function () { return { getBytes: function () { return [1, 2, 3]; }, getContentType: function () { return 'image/jpeg'; } }; },
+      getThumbnail: function () { return file.getBlob(); }
+    };
+    driveFiles[id] = file;
+    return file;
+  }
   const webAppUrl = opts.webAppUrl || 'https://script.google.com/macros/s/TEST/exec';
   const ctx = {
     console,
@@ -134,7 +163,11 @@ function load(tabs, extraSpreadsheets, opts) {
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ _text: t, setMimeType() { return this; } }) },
     DriveApp: {
       getFoldersByName: () => ({ hasNext: () => false }),
-      createFolder: () => ({ createFile: () => { photos.push(1); return { getUrl: () => fileUrl }; } }),
+      createFolder: () => ({ createFile: () => { photos.push(1); return makeDriveFile(driveIdOf(fileUrl)); } }),
+      getFileById: (id) => {
+        if (missingFiles[id] || !driveFiles[id]) throw new Error('File not found: ' + id);
+        return driveFiles[id];
+      },
       getRootFolder: () => ({ getName: () => 'root' })
     },
     ScriptApp: {
@@ -150,6 +183,7 @@ function load(tabs, extraSpreadsheets, opts) {
     vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f });
   });
   ctx._ss = ss; ctx._props = props; ctx._cache = cache; ctx._photos = photos;
+  ctx._driveFiles = driveFiles; ctx._missingFiles = missingFiles;
   ctx.get = (params) => JSON.parse(ctx.doGet({ parameter: params || {} })._text);
   ctx.post = (body) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } })._text);
   return ctx;

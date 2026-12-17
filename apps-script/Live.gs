@@ -14,7 +14,7 @@
 // App actions that change people. Anything else (problems, staff, walk-in card count) doesn't bump rev.
 var REV_ACTIONS = {
   checkin: 1, uncheckin: 1, setLost: 1, toggleLost: 1, markPrinted: 1,
-  markPickedUp: 1, markTask: 1, resetPrinted: 1, resetCheckins: 1, registerWalkin: 1,
+  markPickedUp: 1, markTask: 1, resetPrinted: 1, resetCheckins: 1, registerWalkin: 1, resetWalkins: 1,
   regSubmit: 1, clearReprint: 1
 };
 
@@ -91,6 +91,10 @@ function feedDetail_(body, r, out) {
   if (a === 'markPrinted') { var n = (body.ids || (body.id ? [body.id] : [])).length; return n + ' lanyard' + (n === 1 ? '' : 's') + ' printed'; }
   if (a === 'resetPrinted') return 'Printing reset';
   if (a === 'resetCheckins') return 'Check-ins, packs, shirts and airport pickups reset';
+  if (a === 'resetWalkins') {
+    var nWalk = out && out.deleted ? out.deleted : 0;
+    return nWalk + ' scanned walk-in card' + (nWalk === 1 ? '' : 's') + ' reset';
+  }
   if (a === 'registerWalkin') return 'Walk-in signed up';
   if (a === 'regSubmit') return 'Registered on the day';
   if (a === 'clearReprint') return 'Lanyard reprint done';
@@ -104,7 +108,7 @@ function addFeedEvent_(body, out) {
     var ev = {
       t: new Date().getTime(),
       a: String(body.action || ''),
-      id: body.action === 'markPrinted' || body.action === 'resetPrinted' || body.action === 'resetCheckins' ? '' : String(body.id || (r && r.id) || ''),
+      id: body.action === 'markPrinted' || body.action === 'resetPrinted' || body.action === 'resetCheckins' || body.action === 'resetWalkins' ? '' : String(body.id || (r && r.id) || ''),
       n: r ? String(r.name || '').trim().slice(0, 60) : '',
       tm: r ? String(r.team || '').slice(0, 20) : '',
       d: feedDetail_(body, r, out),
