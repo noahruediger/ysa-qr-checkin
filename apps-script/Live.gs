@@ -85,6 +85,8 @@ function feedDetail_(body, r, out) {
   if (a === 'setLost' || a === 'toggleLost') return r && r.lost ? 'Reported LOST' : 'Found';
   if (a === 'markPickedUp') return on ? 'Picked up from the airport' : 'Airport pickup undone';
   if (a === 'markTask') {
+    if (body.task === 'qr') return on ? 'Lanyard: QR code inserted' : 'Lanyard: QR code untick';
+    if (body.task === 'fob') return on ? 'Lanyard: fob attached' : 'Lanyard: fob untick';
     var what = body.task === 'pack' ? 'Check-in pack' : body.task === 'shirt' ? 'Shirt' : String(body.task);
     return what + (on ? ' given' : ' untick') + (on && out && out.justCheckedIn ? ' \u2014 now checked in' : '');
   }

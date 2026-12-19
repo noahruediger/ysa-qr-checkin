@@ -159,6 +159,16 @@ function visibleRows_(reg) {
   return reg.rows.filter(function (row) { return !isHiddenRow_(row, reg.map); });
 }
 
+// On-site people have a room, so their lanyard also needs a room fob. Ticket wins; a Sheet
+// without a Ticket answer falls back to the form's On-site / Off-site question.
+var ONSITE_RE = /^\s*on[\s-]?site/i;
+function isOnsiteRow_(row, map) {
+  var ticket = map['Ticket'] ? String(row[map['Ticket'] - 1] || '').trim() : '';
+  if (ticket && /site/i.test(ticket)) return ONSITE_RE.test(ticket);
+  var stay = map['On-site / Off-site'] ? String(row[map['On-site / Off-site'] - 1] || '').trim() : '';
+  return ONSITE_RE.test(stay);
+}
+
 function col_(map, name) {
   var idx = map[name];
   if (!idx) throw new Error('Missing expected column: ' + name);
@@ -204,6 +214,13 @@ function rowToRegistrant_(row, map) {
     packGivenAt: map['Pack Given At'] ? asAppTime_(row[map['Pack Given At'] - 1]) : null,
     shirtGiven: map['Shirt Given'] ? yes(row[map['Shirt Given'] - 1]) : false,
     shirtGivenAt: map['Shirt Given At'] ? asAppTime_(row[map['Shirt Given At'] - 1]) : null,
+    // Lanyard preparation (before convention). Separate from check-in: these never set Checked In.
+    qrInserted: map['QR Inserted'] ? yes(row[map['QR Inserted'] - 1]) : false,
+    qrInsertedAt: map['QR Inserted At'] ? asAppTime_(row[map['QR Inserted At'] - 1]) : null,
+    fobAttached: map['Fob Attached'] ? yes(row[map['Fob Attached'] - 1]) : false,
+    fobAttachedAt: map['Fob Attached At'] ? asAppTime_(row[map['Fob Attached At'] - 1]) : null,
+    ticket: opt('Ticket'),
+    onsite: isOnsiteRow_(row, map),
     walkin: map['Walk-in'] ? yes(row[map['Walk-in'] - 1]) : false,
     // Form Done is a source column on the master. Missing column means "don't block check-in"
     // (a sheet that never had the column isn't a room full of unregistered people).
@@ -217,6 +234,8 @@ function rowToRegistrant_(row, map) {
     lostBy: opt('Lost By'),
     packGivenBy: opt('Pack Given By'),
     shirtGivenBy: opt('Shirt Given By'),
+    qrInsertedBy: opt('QR Inserted By'),
+    fobAttachedBy: opt('Fob Attached By'),
     pickedUpBy: opt('Picked Up By'),
     // Master Registrants headers. Blank is null. "??" is passed through so the
     // phone can show it as Unknown rather than a blank.
@@ -576,8 +595,12 @@ function applyOneRow_(sh, map, rowNum, row, body) {
   }
 
   // Check-in list ticks: task "pack" -> Pack Given, "shirt" -> Shirt Given.
+  // Lanyard preparation ticks: "qr" -> QR Inserted, "fob" -> Fob Attached (these don't check anyone in).
   if (action === 'markTask') {
-    var TASK_COLUMNS = { pack: ['Pack Given', 'Pack Given At', 'Pack Given By'], shirt: ['Shirt Given', 'Shirt Given At', 'Shirt Given By'] };
+    var TASK_COLUMNS = {
+      pack: ['Pack Given', 'Pack Given At', 'Pack Given By'], shirt: ['Shirt Given', 'Shirt Given At', 'Shirt Given By'],
+      qr: ['QR Inserted', 'QR Inserted At', 'QR Inserted By'], fob: ['Fob Attached', 'Fob Attached At', 'Fob Attached By']
+    };
     var cols = TASK_COLUMNS[body.task];
     if (!cols) return { ok: false, error: 'Unknown task: ' + body.task };
     var on = body.value === true || String(body.value).toLowerCase() === 'true';
@@ -585,7 +608,7 @@ function applyOneRow_(sh, map, rowNum, row, body) {
     if (on) putStamp_(sh, map, rowNum, row, cols[1], nowStamp_());
     else putCell_(sh, map, rowNum, row, cols[1], '');
     putBy_(sh, map, rowNum, row, cols[2], body, on);
-    var justIn = syncCheckedInFromTasks_(sh, map, rowNum, row, body);
+    var justIn = (body.task === 'pack' || body.task === 'shirt') ? syncCheckedInFromTasks_(sh, map, rowNum, row, body) : false;
     return { ok: true, justCheckedIn: !!justIn };
   }
 
@@ -600,7 +623,7 @@ function applyOneRow_(sh, map, rowNum, row, body) {
 // One person: find them from the QR ID column, then lock only around that row.
 function postOneRow_(body) {
   if (body.action === 'markTask') {
-    var known = { pack: 1, shirt: 1 };
+    var known = { pack: 1, shirt: 1, qr: 1, fob: 1 };
     if (!known[body.task]) return { ok: false, error: 'Unknown task: ' + body.task };
   }
   ensureColumns_();
@@ -775,7 +798,8 @@ function handlePost_(body) {
 // Columns the app writes to. Any that are missing get added to the right of the Registrants tab.
 var EXTRA_COLUMNS = ['Team', 'QR Printed', 'QR Printed At', 'Checked In', 'Checked In At', 'Lost', 'Lost At',
   'Photo URL', 'Picked Up', 'Picked Up At', 'Pack Given', 'Pack Given At', 'Shirt Given', 'Shirt Given At',
-  'Checked In By', 'Lost By', 'Pack Given By', 'Shirt Given By', 'Picked Up By', 'Needs Reprint'];
+  'Checked In By', 'Lost By', 'Pack Given By', 'Shirt Given By', 'Picked Up By', 'Needs Reprint',
+  'QR Inserted', 'QR Inserted At', 'QR Inserted By', 'Fob Attached', 'Fob Attached At', 'Fob Attached By'];
 // Columns that are never sent to phones (government-style ID images etc.). Edit to suit.
 var HIDE_COLUMNS = [/id photo/i, /passport/i, /licen[cs]e/i, /^please attach a clear/i];
 
