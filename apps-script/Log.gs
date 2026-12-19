@@ -42,6 +42,7 @@ function logAction_(body, out) {
     var detail = '';
     var a = body.action;
     if (a === 'setLost' || a === 'toggleLost') detail = r && r.lost ? 'Marked LOST' : 'Marked found';
+    else if (a === 'markTask' && (body.task === 'qr' || body.task === 'fob')) detail = (body.task === 'qr' ? 'QR inserted' : 'Fob attached') + (isTrue_(body.value) ? '' : ' untick');
     else if (a === 'markTask') detail = (body.task === 'pack' ? 'Pack' : body.task === 'shirt' ? 'Shirt' : body.task) + (isTrue_(body.value) ? ' given' : ' untick');
     else if (a === 'markPickedUp') detail = isTrue_(body.value) ? 'Picked up' : 'Pickup undone';
     else if (a === 'markPrinted') detail = (body.ids ? body.ids.length : 1) + ' card(s)';

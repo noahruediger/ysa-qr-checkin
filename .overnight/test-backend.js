@@ -404,6 +404,24 @@ t('reset scanned walk-ins deletes YSA-A rows bottom-up, trashes photos, keeps th
   assert.strictEqual(g.get({ action: 'list', key: '4321' }).walkinPrintedTo, 12);
 });
 
+t('lanyard prep ticks save on their own and never check anyone in', () => {
+  const g = fresh();
+  const list = g.get({ action: 'list' }).registrants;
+  const on = list.find(x => x.onsite === true), off = list.find(x => x.onsite === false);
+  assert.ok(on && off, 'fixture has on-site and off-site people');
+  let r = g.post({ action: 'markTask', id: on.id, task: 'qr', value: true, by: 'Noah' });
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.strictEqual(r.registrant.qrInserted, true); assert.strictEqual(r.registrant.qrInsertedBy, 'Noah');
+  assert.ok(r.registrant.qrInsertedAt); assert.strictEqual(r.justCheckedIn, false);
+  r = g.post({ action: 'markTask', id: on.id, task: 'fob', value: true, by: 'Noah' });
+  assert.strictEqual(r.registrant.fobAttached, true); assert.strictEqual(r.registrant.checkedIn, false);
+  r = g.post({ action: 'markTask', id: on.id, task: 'fob', value: false, by: 'Noah' });
+  assert.strictEqual(r.registrant.fobAttached, false); assert.strictEqual(r.registrant.fobAttachedAt, null);
+  assert.strictEqual(r.registrant.qrInserted, true, 'unticking the fob leaves the QR tick');
+  const feed = g.get({ action: 'rev', feed: '0' }).feed;
+  assert.ok(feed.some(ev => ev.d === 'Lanyard: QR code inserted'), JSON.stringify(feed));
+});
+
 if (require.main === module) {
   const extra = process.argv[2]; if (extra) require(require('path').resolve(extra));
 }
