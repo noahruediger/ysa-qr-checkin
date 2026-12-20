@@ -1701,6 +1701,7 @@
   .lanyard-confirm-status { font-size: 15px; font-weight: 600; color: var(--success); margin: 6px 0 4px; }
   .lanyard-confirm.is-done { border-color: var(--success); background: var(--success-tint); }
   .lanyard-big-btn { min-height: 56px; font-size: 17px; margin-top: 10px; }
+  .filter-hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
   .danger-row { display: flex; gap: 8px; }
   .danger-row .btn { flex: 1 1 0; min-width: 0; }
   .lanyard-last { font-size: 14px; font-weight: 600; color: var(--success); margin: 2px 0; }
@@ -3859,13 +3860,23 @@
   };
   var FILTER_FLAGS = [["lost", "Lost"], ["allergy", "Allergy"], ["medical", "Medical notes"], ["dietary", "Dietary"], ["walkin", "Walk-ins"]];
   var FILTER_LISTS = [["teams", "Team", "team"], ["stakes", "Stake", "stake"], ["wards", "Ward", "ward"]];
+  // "Still to do": people missing a check-in item or a lanyard prep step. The lanyard ones skip
+  // walk-ins (blank card on the day) and the fob only counts for on-site people (they have a room).
+  var FILTER_TODO = [
+    ["noPack", "No pack", function (r) { return !r.packGiven; }],
+    ["noShirt", "No shirt", function (r) { return !r.shirtGiven; }],
+    ["noQr", "QR not in lanyard", function (r) { return needsLanyardPrep(r) && !r.qrInserted; }],
+    ["noFob", "Fob not attached", function (r) { return needsLanyardPrep(r) && isOnsite(r) && !r.fobAttached; }]
+  ];
   function emptyPeopleFilters() {
-    return { checkin: "any", pickup: "any", printed: "any", lost: false, allergy: false, medical: false, dietary: false, walkin: false, teams: [], stakes: [], wards: [] };
+    return { checkin: "any", pickup: "any", printed: "any", lost: false, allergy: false, medical: false, dietary: false, walkin: false,
+      noPack: false, noShirt: false, noQr: false, noFob: false, teams: [], stakes: [], wards: [] };
   }
   function activeFilterCount(f) {
     var n = 0;
     Object.keys(FILTER_CHOICES).forEach(function (k) { if (f[k] !== "any") n++; });
     FILTER_FLAGS.forEach(function (x) { if (f[x[0]]) n++; });
+    FILTER_TODO.forEach(function (x) { if (f[x[0]]) n++; });
     FILTER_LISTS.forEach(function (x) { n += f[x[0]].length; });
     return n;
   }
@@ -3882,6 +3893,9 @@
     if (f.medical && !r.medical) return false;
     if (f.dietary && !r.dietary) return false;
     if (f.walkin && !r.walkin) return false;
+    for (var td = 0; td < FILTER_TODO.length; td++) {
+      if (f[FILTER_TODO[td][0]] && !FILTER_TODO[td][2](r)) return false;
+    }
     for (var i = 0; i < FILTER_LISTS.length; i++) {
       var key = FILTER_LISTS[i][0], field = FILTER_LISTS[i][2];
       if (f[key].length && f[key].indexOf(r[field] || "") === -1) return false;
@@ -3896,6 +3910,7 @@
       chips.push([k, "", opt ? opt[1] : f[k]]);
     });
     FILTER_FLAGS.forEach(function (x) { if (f[x[0]]) chips.push([x[0], "", x[1]]); });
+    FILTER_TODO.forEach(function (x) { if (f[x[0]]) chips.push([x[0], "", x[1]]); });
     FILTER_LISTS.forEach(function (x) { f[x[0]].forEach(function (v) { chips.push([x[0], v, v || "(none)"]); }); });
     if (!chips.length) return "";
     return '<div class="filter-chips">' + chips.map(function (c) {
@@ -3917,6 +3932,13 @@
         return '<button class="filter-flag' + (f[x[0]] ? ' is-on' : '') + '" data-action="toggleFilterFlag" data-key="' + x[0] + '" type="button" aria-pressed="' + !!f[x[0]] + '">' +
           esc(x[1]) + ' <span class="filter-count">' + flagCount(x[0]) + '</span></button>';
       }).join("") + '</div></div>';
+    var todo = '<div class="filter-group"><div class="filter-group-head">Still to do</div><div class="filter-flags">' +
+      FILTER_TODO.map(function (x) {
+        var cnt = pool.filter(x[2]).length;
+        return '<button class="filter-flag' + (f[x[0]] ? ' is-on' : '') + '" data-action="toggleFilterFlag" data-key="' + x[0] + '" type="button" aria-pressed="' + !!f[x[0]] + '">' +
+          esc(x[1]) + ' <span class="filter-count">' + cnt + '</span></button>';
+      }).join("") + '</div>' +
+      '<div class="filter-hint">Tick more than one to see people missing all of them.</div></div>';
     var lists = FILTER_LISTS.map(function (x) {
       var key = x[0], field = x[2];
       var counts = {};
@@ -3936,7 +3958,7 @@
       '<div class="filter-panel-head"><span>Filters' + (n ? ' <span class="pill pill-sm pill-neutral">' + n + '</span>' : '') + '</span>' +
         (n ? '<button class="back-link" data-action="clearFilters" type="button">Clear all</button>' : '') +
         '<button class="filter-close" data-action="toggleFilterPanel" type="button" aria-label="Close filters"><span class="filter-close-x" aria-hidden="true">&times;</span><span class="filter-close-done">Done</span></button></div>' +
-      '<div class="filter-panel-body">' + seg("checkin") + flags + seg("pickup") + seg("printed") + lists + '</div>' +
+      '<div class="filter-panel-body">' + seg("checkin") + todo + flags + seg("pickup") + seg("printed") + lists + '</div>' +
       '<div class="filter-panel-foot"><button class="btn btn-primary btn-block" data-action="toggleFilterPanel" type="button">Show ' + fmtNum(shownCount) + ' ' + (shownCount === 1 ? 'person' : 'people') + '</button></div>' +
     '</aside>';
   }
