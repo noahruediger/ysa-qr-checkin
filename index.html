@@ -5268,6 +5268,8 @@
   var PAGE = { w: 210, h: 297, margin: 8 };   // A4 portrait, 8mm safe margin all round
   var BUILTIN_PRESETS = [
     { id: "holder", name: "Lanyard holder 95×118 · double-sided", duplex: "holder", cardW: 95, cardH: 118, gap: 0, qr: 55, nameSize: 30, topPad: 0, cutLines: true, showEvent: true, showTeam: true, showDietary: true, showId: true },
+    // Same cards for a printer that can't do double-sided: front on the left, back on the right, 2 people per page.
+    { id: "holder1", name: "Lanyard holder 95×118 · one-sided (front + back side by side)", duplex: "holder1", cardW: 95, cardH: 118, gap: 0, qr: 55, nameSize: 30, topPad: 0, cutLines: true, showEvent: true, showTeam: true, showDietary: true, showId: true },
     { id: "lanyard4", name: "Lanyard 82×130 · 4 per page", cardW: 82, cardH: 130, gap: 10, qr: 50, nameSize: 22, topPad: 17, cutLines: true, showEvent: true, showTeam: false, showDietary: true, showId: true },
     { id: "lanyard4team", name: "Lanyard 82×130 · with team", cardW: 82, cardH: 130, gap: 10, qr: 46, nameSize: 22, topPad: 17, cutLines: true, showEvent: true, showTeam: true, showDietary: true, showId: true },
     { id: "big1", name: "Big card · 1 per page (A5)", cardW: 148, cardH: 210, gap: 10, qr: 90, nameSize: 40, topPad: 24, cutLines: true, showEvent: true, showTeam: true, showDietary: true, showId: true },
@@ -5304,8 +5306,13 @@
     } catch (e) { /* fine without persistence */ }
   }
   function num(v, lo, hi, dflt) { v = parseFloat(v); if (!isFinite(v)) v = dflt; return Math.min(hi, Math.max(lo, v)); }
+  // Lanyard-holder design, double-sided ("holder") or front + back on one side ("holder1").
+  function isHolderSt(st) { return !!st && (st.duplex === "holder" || st.duplex === "holder1"); }
+  function isOneSidedSt(st) { return !!st && st.duplex === "holder1"; }
+  function peoplePerSheet(st) { return isOneSidedSt(st) ? 2 : 4; }
+  function pagesPerSheet(st) { return isOneSidedSt(st) ? 1 : 2; }
   function duplexKind(v) {
-    if (v === "spaced" || v === "corner-marks" || v === "corner-lines" || v === "centre-lines" || v === "holder") return v;
+    if (v === "spaced" || v === "corner-marks" || v === "corner-lines" || v === "centre-lines" || v === "holder" || v === "holder1") return v;
     if (v === true || v === "true") return "corner-lines";
     return "";
   }
@@ -5322,7 +5329,7 @@
     var maxW = (kind || block) ? (PAGE.w - 2 * edge - gap) / 2 : (fold ? PAGE.w / 2 : PAGE.w - 2 * PAGE.margin);
     var maxH = (kind || block) ? (boxH - 2 * edge - gap) / 2 : (PAGE.h - 2 * PAGE.margin);
     // The lanyard-holder card is a fixed design sized to the holders (about 97 × 120 mm inside).
-    if (kind === "holder") {
+    if (kind === "holder" || kind === "holder1") {
       return { fold: false, duplex: kind, cardW: 95, cardH: 118, gap: 0, qr: 55, nameSize: 30, topPad: 0,
         cutLines: !!o.cutLines, showEvent: !!o.showEvent, showTeam: true, showDietary: true, showAllergy: true, showId: !!o.showId };
     }
@@ -5350,6 +5357,7 @@
 
   function gridFor(st) {
     if (st.fold) return { cols: 1, rows: Math.max(1, Math.floor((PAGE.h - 1) / st.cardH)), perPage: Math.max(1, Math.floor((PAGE.h - 1) / st.cardH)) };
+    if (st.duplex === "holder1") return { cols: 2, rows: 2, perPage: 2 };
     if (st.duplex || st.block) return { cols: 2, rows: 2, perPage: 4 };
     var cols = Math.max(1, Math.floor((PAGE.w - 2 * PAGE.margin + st.gap) / (st.cardW + st.gap)));
     var rows = Math.max(1, Math.floor((PAGE.h - 2 * PAGE.margin + st.gap) / (st.cardH + st.gap)));
@@ -5425,7 +5433,8 @@
     }).join("");
     var pages = nCards ? Math.ceil(nCards / g.perPage) : 0;
     var pageBit = "";
-    if (pages && st.duplex) pageBit = " · " + pages + (pages === 1 ? " sheet (" : " sheets (") + (pages * 2) + " pages) for " + nCards;
+    if (pages && isOneSidedSt(st)) pageBit = " · " + pages + (pages === 1 ? " page" : " pages") + " for " + nCards;
+    else if (pages && st.duplex) pageBit = " · " + pages + (pages === 1 ? " sheet (" : " sheets (") + (pages * 2) + " pages) for " + nCards;
     else if (pages) pageBit = " · " + pages + (pages === 1 ? " page" : " pages") + " for " + nCards;
     var summary = (st.fold
         ? "Fold-over: " + st.cardW + " × " + st.cardH + " mm folded, photo on the back · " + g.perPage + " people per A4 page"
@@ -5445,13 +5454,13 @@
     var keepOpen = scope === "lanyard" && isWide();   // laptop: options stay open next to the preview
     var edit = (sc.edit || keepOpen)
       ? '<div class="preset-edit">' +
-          (st.duplex === "holder" ? '<div class="preset-summary">Fixed size to fit the lanyard holders. The back shows photo, room, temple and allergies.</div>' : '<div class="preset-grid">' +
+          (isHolderSt(st) ? '<div class="preset-summary">Fixed size to fit the lanyard holders. The back shows photo, room, temple and allergies.' + (isOneSidedSt(st) ? ' Front and back print side by side on one side of the page.' : '') + '</div>' : '<div class="preset-grid">' +
             numField("cardW", "Card width", "mm") + numField("cardH", "Card height", "mm") +
             numField("qr", "QR size", "mm") + numField("nameSize", isWalkin ? "Name box size" : "Name size", "pt") +
             numField("topPad", "Top space", "mm") + ((st.fold || st.block || (st.duplex && st.duplex !== "spaced")) ? '' : numField("gap", "Gap between", "mm")) +
           '</div>') +
           '<div class="preset-toggles">' +
-            (st.duplex === "holder"
+            (isHolderSt(st)
               ? toggle("showEvent", "Event title") + toggle("showId", "ID under pills") + toggle("cutLines", "Cut lines")
               : isWalkin
               ? toggle("showEvent", "Event title") + toggle("cutLines", "Cut lines")
@@ -5557,7 +5566,7 @@
     return r.id + ":" + p.length + ":" + p.slice(0, 64);
   }
   function duplexPhotoMm(st) {
-    if (st.duplex === "holder") return { w: 49.3, h: 59.3 };
+    if (isHolderSt(st)) return { w: 49.3, h: 59.3 };
     var showName = (st.cardH - st.topPad) >= 48;
     return {
       w: Math.max(24, st.cardW - 12),
@@ -5604,9 +5613,10 @@
         (info.rough ? " (photo size is still a guess)." : ".");
     }
     var job = duplexJob(ids);
-    var sheets = Math.ceil(job.ids.length / 4) || 0;
+    var sheets = Math.ceil(job.ids.length / peoplePerSheet(PSCOPE.lanyard.st)) || 0;
+    var nPages = sheets * pagesPerSheet(PSCOPE.lanyard.st);
     var text = "This PDF: " + job.ids.length + " of " + ids.length + " selected · " +
-      sheets + (sheets === 1 ? " sheet" : " sheets") + " (" + (sheets * 2) + " pages) · about " +
+      (isOneSidedSt(PSCOPE.lanyard.st) ? nPages + (nPages === 1 ? " page" : " pages") : sheets + (sheets === 1 ? " sheet" : " sheets") + " (" + nPages + " pages)") + " · about " +
       formatMb(job.ids.length * info.each) + ". Officeworks allows 50MB.";
     if (job.capped) text += " Kept to " + job.ids.length + " so the file stays under the limit.";
     if (ids.length > job.ids.length) text += " Whoever is left stays selected for the next batch.";
@@ -6043,6 +6053,7 @@
   function duplexBlurb(st) {
     var size = st.cardW + " × " + st.cardH + " mm";
     if (st.duplex === "holder") return "Lanyard holder: " + size + ", 4 per sheet, double-sided · black and white";
+    if (st.duplex === "holder1") return "Lanyard holder: " + size + ", front and back side by side, 2 people per page, one-sided · black and white";
     if (st.duplex === "spaced") return "Double-sided · spaced: " + size + " · " + st.gap + " mm gutters, centred on the sheet";
     if (st.duplex === "corner-marks") return "Double-sided · corner: " + size + ", no gap · top-left, trim marks in the margin";
     if (st.duplex === "centre-lines") return "Double-sided · centred: " + size + ", no gap · cut lines on the front";
@@ -6050,6 +6061,7 @@
   }
   function duplexNoteParagraph(st) {
     var press = " At the kiosk: <strong>double-sided, flip on long edge, A4, 100% / actual size</strong>.";
+    if (st.duplex === "holder1") return "For any printer: <strong>one-sided, A4, 100% / actual size</strong>. Each person is one row, front (name and QR) on the left and back (photo, room, temple, allergies) on the right. Cut out both cards and put them back to back in the holder, or cut the row out and fold it on the middle line. Black and white is fine.";
     if (st.duplex === "holder") return "Cards touch, centred on the page, with cut lines round the block on the front. Each side has its page number and Front or Back at the top." + press + " Backs swap the left and right columns so each back lands behind its front. Black and white is fine.";
     if (st.duplex === "spaced") return "Four cards with a " + st.gap + " mm gap, centred on the sheet, with light dashed guides." + press + " Backs swap the left and right columns.";
     if (st.duplex === "corner-marks") return "Cards touch, in the top-left of each front (5 mm margin). Short trim marks sit in the blank. Trim the right strip, the bottom strip, then the two centre cuts." + press + " Backs sit in the top-right with the columns swapped.";
@@ -6058,6 +6070,7 @@
   }
   function duplexCaptions(st) {
     if (st.duplex === "holder") return ["Front \u2014 name, QR, team and on-site", "Back \u2014 photo, room, temple, allergies (columns swapped)"];
+    if (st.duplex === "holder1") return ["One side \u2014 front on the left, back on the right"];
     if (st.duplex === "spaced") return ["Front \u2014 centred, " + st.gap + " mm gaps", "Back \u2014 columns swapped for a long-edge flip"];
     if (st.duplex === "corner-marks") return ["Front \u2014 top-left, trim marks", "Back \u2014 top-right, columns swapped"];
     if (st.duplex === "centre-lines") return ["Front \u2014 centred, cut lines", "Back \u2014 centred, columns swapped"];
@@ -6133,7 +6146,7 @@
   }
   // Lanyard holder: one outline round the 2×2 block and the centre cross, front only
   // (a line printed on the back would show if the printer's flip is a millimetre out).
-  function addHolderCutLines(page, box) {
+  function addHolderCutLines(page, box, oneRow) {
     var x0 = box.x, y0 = box.y, x1 = box.x + box.w, y1 = box.y + box.h, half = 0.07;
     var add = function (cls, x, y, size) {
       var d = document.createElement("div");
@@ -6144,7 +6157,7 @@
       page.appendChild(d);
     };
     [x0, (x0 + x1) / 2, x1].forEach(function (x) { add("duplex-cut-v", x - half, y0, box.h); });
-    [y0, (y0 + y1) / 2, y1].forEach(function (y) { add("duplex-cut-h", x0, y - half, box.w); });
+    (oneRow ? [y0, y1] : [y0, (y0 + y1) / 2, y1]).forEach(function (y) { add("duplex-cut-h", x0, y - half, box.w); });
   }
   function addDuplexMarks(page, st, box, isBack) {
     if (!st.cutLines) return;
@@ -6223,8 +6236,49 @@
       container.appendChild(page);
     }
   }
+  // One-sided lanyard-holder sheets: each row is one person, front on the left and back on the
+  // right, touching, so the row can be cut into two cards or folded on the centre line.
+  function buildHolderOneSidedPage(group, st, pageNo) {
+    var box = { x: (DUPLEX_SHEET_W - 2 * st.cardW) / 2, y: (DUPLEX_SHEET_H - 2 * st.cardH) / 2, w: 2 * st.cardW, h: 2 * st.cardH };
+    var page = document.createElement("div");
+    page.className = "print-page duplex-page duplex-holder1 duplex-front-page";
+    page.style.gridTemplateColumns = "repeat(2, " + st.cardW + "mm)";
+    page.style.gridTemplateRows = "repeat(2, " + st.cardH + "mm)";
+    page.style.gap = "0";
+    page.style.justifyContent = "start";
+    page.style.alignContent = "start";
+    page.style.paddingTop = box.y + "mm";
+    page.style.paddingLeft = box.x + "mm";
+    page.style.paddingRight = "0";
+    page.style.paddingBottom = "0";
+    for (var n = 0; n < group.length; n++) {
+      var r = typeof group[n] === "string" ? byId(state.registrants, group[n]) : group[n];
+      if (!r) continue;
+      [buildHolderFront(r, st), buildHolderBack(r, st)].forEach(function (card, side) {
+        card.style.gridColumn = String(side + 1);
+        card.style.gridRow = String(n + 1);
+        card.setAttribute("data-duplex-id", r.id);
+        card.setAttribute("data-duplex-col", String(side + 1));
+        card.setAttribute("data-duplex-row", String(n + 1));
+        page.appendChild(card);
+      });
+    }
+    // Outline and centre cross round the rows actually used (one person = top half only).
+    var used = Math.max(1, group.length);
+    if (st.cutLines) addHolderCutLines(page, { x: box.x, y: box.y, w: box.w, h: st.cardH * used }, used === 1);
+    var lab = document.createElement("div");
+    lab.className = "duplex-page-label";
+    lab.style.top = Math.max(4, box.y / 2 - 2.5) + "mm";
+    lab.textContent = "PAGE " + pageNo + " \u00B7 FRONT | BACK";
+    page.appendChild(lab);
+    return page;
+  }
   function renderDuplexCards(ids, st, container) {
     applyPrintBox(container, st);
+    if (isOneSidedSt(st)) {
+      for (var j = 0, pg = 0; j < ids.length; j += 2) container.appendChild(buildHolderOneSidedPage(ids.slice(j, j + 2), st, ++pg));
+      return;
+    }
     var i = 0, sheetNo = 0;
     while (i < ids.length) {
       var group = [];
@@ -6358,10 +6412,11 @@
     var frame = document.getElementById("printPreview");
     if (!frame) return;
     var st = PSCOPE.lanyard.st, g = gridFor(st);
-    var pick = previewPeople(st.duplex ? 4 : g.perPage);
-    var ids = pick.ids.slice(0, st.duplex ? 4 : g.perPage);
+    var perSheet = st.duplex ? peoplePerSheet(st) : g.perPage;
+    var pick = previewPeople(perSheet);
+    var ids = pick.ids.slice(0, perSheet);
     if (st.duplex && !pick.sample) {
-      ids = duplexJob(Array.from(view.selected)).ids.slice(0, 4);
+      ids = duplexJob(Array.from(view.selected)).ids.slice(0, perSheet);
       if (!ids.length) {
         pick = previewPeople(4);
         ids = pick.ids.slice(0, 4);
@@ -6381,10 +6436,10 @@
     if (head) {
       if (st.duplex) {
         var job = duplexJob(Array.from(view.selected));
-        var sheets = pick.sample ? 0 : Math.ceil(job.ids.length / 4);
+        var sheets = pick.sample ? 0 : Math.ceil(job.ids.length / peoplePerSheet(st));
         head.textContent = pick.sample
-          ? "Example front and back. Tick people to preview them."
-          : "Front and back · " + sheets + (sheets === 1 ? " sheet" : " sheets") + " this PDF · " + view.selected.size + " selected";
+          ? (isOneSidedSt(st) ? "Example page: front and back side by side. Tick people to preview them." : "Example front and back. Tick people to preview them.")
+          : (isOneSidedSt(st) ? "One-sided · " + sheets + (sheets === 1 ? " page" : " pages") : "Front and back · " + sheets + (sheets === 1 ? " sheet" : " sheets")) + " this PDF · " + view.selected.size + " selected";
       } else {
         var pages = pick.total ? Math.ceil(pick.total / g.perPage) : 0;
         head.textContent = pick.sample
@@ -7253,7 +7308,7 @@
       var duplexNote = "";
       if (lanyardSt.duplex) {
         duplexNote = '<div class="duplex-note">' +
-          '<div class="duplex-note-title">Officeworks double-sided</div>' +
+          '<div class="duplex-note-title">' + (isOneSidedSt(PSCOPE.lanyard.st) ? 'Any printer, one-sided' : 'Officeworks double-sided') + '</div>' +
           '<p>' + duplexNoteParagraph(lanyardSt) + '</p>' +
           '<label class="duplex-batch-label">People per PDF<input id="duplexBatchCount" type="number" min="1" max="1200" step="1" inputmode="numeric" value="' + (parseInt(view.printBatchCount, 10) || 200) + '"></label>' +
           '<p class="duplex-note-meta' + (selectedIds.length && duplexJob(selectedIds).capped ? ' is-warn' : '') + '" id="duplexBatchMeta">' + esc(duplexBatchMetaText()) + '</p>' +
