@@ -1493,6 +1493,38 @@
   .print-preview-holder .duplex-preview-label { margin-top: 5mm; }
   .print-preview-holder .duplex-preview-label:first-child { margin-top: 0; }
 
+  /* Lanyard-holder card: 95 × 118 mm, double-sided, made for black-and-white printing.
+     Sizes are in mm so the preview and the printed sheet match. */
+  .hold-card { width: var(--cw, 95mm); height: var(--ch, 118mm); box-sizing: border-box; display: flex; flex-direction: column; align-items: center; text-align: center; color: #000; background: #fff; overflow: hidden; font-family: "IBM Plex Sans", Arial, sans-serif; position: relative; }
+  .hold-ev { font-size: 3.4mm; font-weight: 500; letter-spacing: 0.12em; color: #333; margin-top: 4.6mm; }
+  .hold-namebox { height: 23.3mm; width: 100%; box-sizing: border-box; padding: 0 4mm; margin-top: 2mm; display: flex; align-items: center; justify-content: center; flex: none; }
+  .hold-name { font-family: Georgia, "Times New Roman", serif; font-weight: 700; font-size: 10.7mm; line-height: 1.05; overflow-wrap: anywhere; }
+  .hold-card canvas { width: var(--qr, 55mm); height: var(--qr, 55mm); margin-top: 2.7mm; flex: none; }
+  .hold-pills { display: flex; gap: 2.7mm; justify-content: center; margin-top: 3.3mm; flex: none; }
+  .hold-pill { font-size: 4.2mm; font-weight: 700; letter-spacing: 0.08em; white-space: nowrap; color: #000; background: #fff; border: 0.65mm solid #000; border-radius: 999px; padding: 0.5mm 4mm; }
+  .hold-pill.is-solid { background: #000; color: #fff; }
+  .hold-id { margin-top: auto; margin-bottom: 3.3mm; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 3.7mm; color: #333; }
+  .hold-back { padding: 0 4mm; }
+  .hold-photo-wrap { position: relative; width: 49.3mm; height: 59.3mm; flex: none; margin-top: 3mm; border-radius: 2mm; overflow: hidden; }
+  .hold-photo-wrap .duplex-photo { filter: grayscale(1); border-radius: 2mm; }
+  .hold-photo-wrap .duplex-placeholder { border-radius: 2mm; }
+  .hold-two { display: flex; gap: 2.3mm; width: 100%; height: 26mm; margin-top: 2.3mm; flex: none; }
+  .hold-box { flex: 1; min-width: 0; box-sizing: border-box; border: 0.5mm solid #000; border-radius: 2mm; padding: 1.6mm 2.6mm; text-align: left; overflow: hidden; display: flex; flex-direction: column; }
+  .hold-h { font-size: 3.5mm; font-weight: 600; letter-spacing: 0.1em; color: #444; line-height: 1.3; }
+  .hold-v { font-size: 5.3mm; font-weight: 700; line-height: 1.2; }
+  .hold-sm { font-size: 4mm; color: #111; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hold-tr { display: flex; justify-content: space-between; align-items: baseline; gap: 1.3mm; white-space: nowrap; line-height: 1.35; font-size: 4mm; }
+  .hold-tr b { font-size: 4.3mm; font-weight: 700; }
+  .hold-ord { font-weight: 700; text-align: center; color: #000; }
+  .hold-none { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  .hold-none b { font-size: 5mm; font-weight: 700; line-height: 1.2; }
+  .hold-diet { width: 100%; height: 22mm; flex: none; margin-top: 2.3mm; }
+  .hold-diet.is-alert { background: #000; color: #fff; }
+  .hold-diet.is-alert .hold-h { color: #ccc; }
+  .hold-dt { font-size: 4.3mm; font-weight: 500; line-height: 1.3; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .hold-dt.is-long { font-size: 3.8mm; line-height: 1.22; -webkit-line-clamp: 3; }
+  .duplex-page-label { position: absolute; left: 0; right: 0; text-align: center; font: 700 4.5mm "IBM Plex Sans", Arial, sans-serif; letter-spacing: 0.14em; color: #000; }
+
   /* ---------- Print tab live preview (laptop) ---------- */
   .print-layout { display: flex; flex-direction: column; gap: 14px; }
   .print-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
@@ -2712,6 +2744,10 @@
       shirtPaid: r.shirtPaid || null,
       college: r.college || null,
       room: r.room || null,
+      block: r.block || null,
+      templeOrdinance: r.templeOrdinance || null,
+      templeSession: r.templeSession || null,
+      templeBus: r.templeBus || null,
       packGiven: r.packGiven === undefined ? !!(localTasks[r.id] && localTasks[r.id].pack) : !!r.packGiven,
       packGivenAt: r.packGiven === undefined ? friendlyTime(localTasks[r.id] && localTasks[r.id].pack) : friendlyTime(r.packGivenAt),
       shirtGiven: r.shirtGiven === undefined ? !!(localTasks[r.id] && localTasks[r.id].shirt) : !!r.shirtGiven,
@@ -3267,6 +3303,12 @@
       };
       r.college = chance(0.82) ? pick(["Cromwell", "St John's", "Women's"]) : "";
       r.room = r.college ? String(10 + Math.floor(rand() * 340)) : "";
+      r.block = r.college ? pick(["Hall Paterson", "Hall Cumbrae", "Hall Gibson"]) : "";
+      if (chance(0.7)) {
+        r.templeOrdinance = pick(["Endowment", "Baptism and Confirmation", "Initiatory"]);
+        r.templeBus = pick(["7:15 am", "8:00 am", "9:30 am"]);
+        r.templeSession = pick(["8:30 am", "10:00 am", "11:00 am"]);
+      }
       var shirtOrdered = chance(0.55);
       r.shirtSize = shirtOrdered ? pick(SIZES.concat(["??"])) : "";
       r.shirtColour = shirtOrdered ? pick(["Black", "White", "Beige"]) : "";
@@ -5113,6 +5155,7 @@
   // ---------- print layout presets ----------
   var PAGE = { w: 210, h: 297, margin: 8 };   // A4 portrait, 8mm safe margin all round
   var BUILTIN_PRESETS = [
+    { id: "holder", name: "Lanyard holder 95×118 · double-sided", duplex: "holder", cardW: 95, cardH: 118, gap: 0, qr: 55, nameSize: 30, topPad: 0, cutLines: true, showEvent: true, showTeam: true, showDietary: true, showId: true },
     { id: "lanyard4", name: "Lanyard 82×130 · 4 per page", cardW: 82, cardH: 130, gap: 10, qr: 50, nameSize: 22, topPad: 17, cutLines: true, showEvent: true, showTeam: false, showDietary: true, showId: true },
     { id: "lanyard4team", name: "Lanyard 82×130 · with team", cardW: 82, cardH: 130, gap: 10, qr: 46, nameSize: 22, topPad: 17, cutLines: true, showEvent: true, showTeam: true, showDietary: true, showId: true },
     { id: "big1", name: "Big card · 1 per page (A5)", cardW: 148, cardH: 210, gap: 10, qr: 90, nameSize: 40, topPad: 24, cutLines: true, showEvent: true, showTeam: true, showDietary: true, showId: true },
@@ -5131,7 +5174,7 @@
   // Two separate layout choices: registrant lanyards (Print tab) and blank walk-in cards
   // (Other > Walk-ins > Print blank cards). Saved layouts are shared; the choice and edits are not.
   var PSCOPE = {
-    lanyard: { storeKey: "qrCheckinPrintActive", def: "lanyard4", id: null, st: null, edit: false },
+    lanyard: { storeKey: "qrCheckinPrintActive", def: "holder", id: null, st: null, edit: false },
     walkin:  { storeKey: "qrCheckinWalkinPrintActive", def: "walkin4", id: null, st: null, edit: false }
   };
   // which layout (lanyard / walkin) a clicked control belongs to
@@ -5149,7 +5192,7 @@
   }
   function num(v, lo, hi, dflt) { v = parseFloat(v); if (!isFinite(v)) v = dflt; return Math.min(hi, Math.max(lo, v)); }
   function duplexKind(v) {
-    if (v === "spaced" || v === "corner-marks" || v === "corner-lines" || v === "centre-lines") return v;
+    if (v === "spaced" || v === "corner-marks" || v === "corner-lines" || v === "centre-lines" || v === "holder") return v;
     if (v === true || v === "true") return "corner-lines";
     return "";
   }
@@ -5164,6 +5207,11 @@
     var boxH = 296; // .print-page height, a hair under A4 so a full sheet doesn't spill an extra blank page
     var maxW = kind ? (PAGE.w - 2 * edge - gap) / 2 : (fold ? PAGE.w / 2 : PAGE.w - 2 * PAGE.margin);
     var maxH = kind ? (boxH - 2 * edge - gap) / 2 : (PAGE.h - 2 * PAGE.margin);
+    // The lanyard-holder card is a fixed design sized to the holders (about 97 × 120 mm inside).
+    if (kind === "holder") {
+      return { fold: false, duplex: kind, cardW: 95, cardH: 118, gap: 0, qr: 55, nameSize: 30, topPad: 0,
+        cutLines: !!o.cutLines, showEvent: !!o.showEvent, showTeam: true, showDietary: true, showAllergy: true, showId: !!o.showId };
+    }
     return {
       fold: fold,
       duplex: kind,
@@ -5280,13 +5328,15 @@
     var keepOpen = scope === "lanyard" && isWide();   // laptop: options stay open next to the preview
     var edit = (sc.edit || keepOpen)
       ? '<div class="preset-edit">' +
-          '<div class="preset-grid">' +
+          (st.duplex === "holder" ? '<div class="preset-summary">Fixed size to fit the lanyard holders. The back shows photo, room, temple and allergies.</div>' : '<div class="preset-grid">' +
             numField("cardW", "Card width", "mm") + numField("cardH", "Card height", "mm") +
             numField("qr", "QR size", "mm") + numField("nameSize", isWalkin ? "Name box size" : "Name size", "pt") +
             numField("topPad", "Top space", "mm") + ((st.fold || (st.duplex && st.duplex !== "spaced")) ? '' : numField("gap", "Gap between", "mm")) +
-          '</div>' +
+          '</div>') +
           '<div class="preset-toggles">' +
-            (isWalkin
+            (st.duplex === "holder"
+              ? toggle("showEvent", "Event title") + toggle("showId", "ID under pills") + toggle("cutLines", "Cut lines")
+              : isWalkin
               ? toggle("showEvent", "Event title") + toggle("cutLines", "Cut lines")
               : toggle("showEvent", "Event title") + toggle("showTeam", "Team name") +
                 toggle("showDietary", "Dietary pill") + toggle("showAllergy", "Allergy pill") + toggle("showId", "ID under QR") +
@@ -5390,6 +5440,7 @@
     return r.id + ":" + p.length + ":" + p.slice(0, 64);
   }
   function duplexPhotoMm(st) {
+    if (st.duplex === "holder") return { w: 49.3, h: 59.3 };
     var showName = (st.cardH - st.topPad) >= 48;
     return {
       w: Math.max(24, st.cardW - 12),
@@ -5691,6 +5742,142 @@
     }
     return card;
   }
+  // ---------- lanyard-holder card (95 × 118 mm, double-sided) ----------
+  function holdEl(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function holderTeam(r) {
+    var t = String(r.team || "").trim().replace(/^team\s+/i, "");
+    return t ? "TEAM " + t.toUpperCase() : "";
+  }
+  // Long ordinance names don't fit across the temple box, so the common ones get a short form.
+  function holderOrdinance(t) {
+    var s = String(t || "").trim();
+    if (/endow/i.test(s)) return "Endowment";
+    if (/baptis|confirm/i.test(s)) return "Baptisms";
+    if (/initiat/i.test(s)) return "Initiatory";
+    if (/seal/i.test(s)) return "Sealings";
+    return s;
+  }
+  function holderCollege(c) {
+    var s = String(c || "").trim();
+    return s && !/college/i.test(s) ? s + " College" : s;
+  }
+  // The name gets two lines; long names shrink until they fit. Measured off-screen once per name
+  // so the hidden print sheet gets the same size as the preview.
+  var holderNameCache = {};
+  var holderMeasure = null;
+  function holderNameMm(name) {
+    if (holderNameCache[name]) return holderNameCache[name];
+    if (!document.body) return 10.7;
+    if (!holderMeasure) {
+      holderMeasure = holdEl("div", "hold-namebox");
+      holderMeasure.style.cssText = "position:absolute;left:-10000px;top:0;visibility:hidden;width:95mm;";
+      holderMeasure.appendChild(holdEl("div", "hold-name"));
+      document.body.appendChild(holderMeasure);
+    }
+    var el = holderMeasure.firstChild;
+    el.style.overflowWrap = "normal";
+    el.textContent = name;
+    var cs = getComputedStyle(holderMeasure);
+    var avail = holderMeasure.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    var mm = 10.7;
+    el.style.fontSize = mm + "mm";
+    while (mm > 5.4 && (el.offsetHeight > holderMeasure.clientHeight || el.scrollWidth > avail + 1 || el.offsetWidth > avail + 1)) {
+      mm = Math.round((mm - 0.3) * 10) / 10;
+      el.style.fontSize = mm + "mm";
+    }
+    holderNameCache[name] = mm;
+    return mm;
+  }
+  function buildHolderFront(r, st) {
+    var card = holdEl("div", "hold-card hold-front");
+    if (st.showEvent) card.appendChild(holdEl("div", "hold-ev", "2026 BRISBANE YSA CONVENTION"));
+    var box = holdEl("div", "hold-namebox");
+    var nm = holdEl("div", "hold-name", r.name || "");
+    nm.style.fontSize = holderNameMm(r.name || "") + "mm";
+    box.appendChild(nm);
+    card.appendChild(box);
+    card.appendChild(makeQrCanvas(r.id, 400));
+    var pills = holdEl("div", "hold-pills");
+    var team = holderTeam(r);
+    if (team) pills.appendChild(holdEl("span", "hold-pill", team));
+    var on = isOnsite(r);
+    pills.appendChild(holdEl("span", "hold-pill" + (on ? " is-solid" : ""), on ? "ON-SITE" : "OFF-SITE"));
+    card.appendChild(pills);
+    if (st.showId) card.appendChild(holdEl("div", "hold-id", r.id));
+    return card;
+  }
+  function buildHolderBack(r, st) {
+    var card = holdEl("div", "hold-card hold-back");
+    var wrap = holdEl("div", "hold-photo-wrap");
+    var src = duplexPhotoSrc(r);
+    if (src) {
+      var img = document.createElement("img");
+      img.className = "duplex-photo";
+      img.alt = "";
+      img.referrerPolicy = "no-referrer";
+      img.setAttribute("data-print-photo-id", r.id);
+      img.addEventListener("error", function () {
+        if (img.parentNode) img.parentNode.replaceChild(duplexPlaceholderEl(r.name), img);
+      });
+      img.src = src;
+      wrap.appendChild(img);
+    } else {
+      wrap.appendChild(duplexPlaceholderEl(r.name));
+    }
+    card.appendChild(wrap);
+
+    var two = holdEl("div", "hold-two");
+    var room = holdEl("div", "hold-box");
+    room.appendChild(holdEl("div", "hold-h", "ROOM"));
+    if (isOnsite(r) && r.room) {
+      room.appendChild(holdEl("div", "hold-v", r.room));
+      if (r.block) room.appendChild(holdEl("div", "hold-sm", r.block));
+      if (r.college) room.appendChild(holdEl("div", "hold-sm", holderCollege(r.college)));
+    } else {
+      var none = holdEl("div", "hold-none");
+      none.appendChild(holdEl("b", "", isOnsite(r) ? "On-site" : "Off-site"));
+      none.appendChild(holdEl("div", "hold-sm", isOnsite(r) ? "Room not set yet" : "No room on campus"));
+      room.appendChild(none);
+    }
+    two.appendChild(room);
+
+    var tem = holdEl("div", "hold-box");
+    tem.appendChild(holdEl("div", "hold-h", "TEMPLE"));
+    if (r.templeSession || r.templeBus) {
+      var row = function (label, val) {
+        var tr = holdEl("div", "hold-tr");
+        tr.appendChild(holdEl("span", "", label));
+        tr.appendChild(holdEl("b", "", val || "\u2014"));
+        return tr;
+      };
+      tem.appendChild(row("Bus", r.templeBus));
+      tem.appendChild(row("Session", r.templeSession));
+      var ord = holderOrdinance(r.templeOrdinance);
+      if (ord) tem.appendChild(holdEl("div", "hold-sm hold-ord", ord));
+    } else {
+      var noT = holdEl("div", "hold-none");
+      noT.appendChild(holdEl("b", "", "No session"));
+      tem.appendChild(noT);
+    }
+    two.appendChild(tem);
+    card.appendChild(two);
+
+    var bits = [];
+    if (r.allergy) bits.push("Allergy: " + r.allergy);
+    if (r.dietary) bits.push(r.allergy ? "Diet: " + r.dietary : r.dietary);
+    var text = bits.join(". ");
+    var diet = holdEl("div", "hold-box hold-diet" + (text ? " is-alert" : ""));
+    diet.appendChild(holdEl("div", "hold-h", "ALLERGIES & DIET"));
+    diet.appendChild(holdEl("div", "hold-dt" + (text.length > 60 ? " is-long" : ""), text || "No allergies or dietary needs"));
+    card.appendChild(diet);
+    return card;
+  }
+
   // 5 mm: office printers (the kind in an Officeworks kiosk) usually cannot print the outer
   // 4–5 mm. 5 mm keeps the cards clear of that strip. 4 mm would only save a millimetre and can
   // clip on a machine whose unprintable edge is 5 mm.
@@ -5699,6 +5886,7 @@
   var DUPLEX_SHEET_H = 296;
   function duplexBlurb(st) {
     var size = st.cardW + " × " + st.cardH + " mm";
+    if (st.duplex === "holder") return "Lanyard holder: " + size + ", 4 per sheet, double-sided · black and white";
     if (st.duplex === "spaced") return "Double-sided · spaced: " + size + " · " + st.gap + " mm gutters, centred on the sheet";
     if (st.duplex === "corner-marks") return "Double-sided · corner: " + size + ", no gap · top-left, trim marks in the margin";
     if (st.duplex === "centre-lines") return "Double-sided · centred: " + size + ", no gap · cut lines on the front";
@@ -5706,12 +5894,14 @@
   }
   function duplexNoteParagraph(st) {
     var press = " At the kiosk: <strong>double-sided, flip on long edge, A4, 100% / actual size</strong>.";
+    if (st.duplex === "holder") return "Cards touch, centred on the page, with cut lines round the block on the front. Each side has its page number and Front or Back at the top." + press + " Backs swap the left and right columns so each back lands behind its front. Black and white is fine.";
     if (st.duplex === "spaced") return "Four cards with a " + st.gap + " mm gap, centred on the sheet, with light dashed guides." + press + " Backs swap the left and right columns.";
     if (st.duplex === "corner-marks") return "Cards touch, in the top-left of each front (5 mm margin). Short trim marks sit in the blank. Trim the right strip, the bottom strip, then the two centre cuts." + press + " Backs sit in the top-right with the columns swapped.";
     if (st.duplex === "centre-lines") return "Cards touch, centred on the page. Dashed cut lines run along every card edge and out to the paper, on the front only." + press + " Backs are centred too, with the columns swapped.";
     return "Cards touch, in the top-left of each front (5 mm margin). Dashed cut lines run along every card edge and out to the paper. Trim the right strip, the bottom strip, then the centre lines." + press + " Backs sit in the top-right with the columns swapped, and have no cut lines.";
   }
   function duplexCaptions(st) {
+    if (st.duplex === "holder") return ["Front \u2014 name, QR, team and on-site", "Back \u2014 photo, room, temple, allergies (columns swapped)"];
     if (st.duplex === "spaced") return ["Front \u2014 centred, " + st.gap + " mm gaps", "Back \u2014 columns swapped for a long-edge flip"];
     if (st.duplex === "corner-marks") return ["Front \u2014 top-left, trim marks", "Back \u2014 top-right, columns swapped"];
     if (st.duplex === "centre-lines") return ["Front \u2014 centred, cut lines", "Back \u2014 centred, columns swapped"];
@@ -5785,13 +5975,29 @@
       add("duplex-cut-h", inset, y - half, DUPLEX_SHEET_W - 2 * inset);
     });
   }
+  // Lanyard holder: one outline round the 2×2 block and the centre cross, front only
+  // (a line printed on the back would show if the printer's flip is a millimetre out).
+  function addHolderCutLines(page, box) {
+    var x0 = box.x, y0 = box.y, x1 = box.x + box.w, y1 = box.y + box.h, half = 0.07;
+    var add = function (cls, x, y, size) {
+      var d = document.createElement("div");
+      d.className = "duplex-cut " + cls;
+      d.style.left = x + "mm";
+      d.style.top = y + "mm";
+      if (cls === "duplex-cut-v") d.style.height = size + "mm"; else d.style.width = size + "mm";
+      page.appendChild(d);
+    };
+    [x0, (x0 + x1) / 2, x1].forEach(function (x) { add("duplex-cut-v", x - half, y0, box.h); });
+    [y0, (y0 + y1) / 2, y1].forEach(function (y) { add("duplex-cut-h", x0, y - half, box.w); });
+  }
   function addDuplexMarks(page, st, box, isBack) {
     if (!st.cutLines) return;
+    if (st.duplex === "holder") { if (!isBack) addHolderCutLines(page, box); return; }
     if (st.duplex === "spaced") { addDuplexGutterGuides(page, box); return; }
     if (st.duplex === "corner-marks") { addDuplexTrimMarks(page, box); return; }
     if (!isBack) addDuplexCutLines(page, box);
   }
-  function buildDuplexPage(group, st, isBack) {
+  function buildDuplexPage(group, st, isBack, sheetNo) {
     var box = duplexBlockBox(st, isBack);
     var page = document.createElement("div");
     page.className = "print-page duplex-page duplex-" + st.duplex + " " + (isBack ? "duplex-back-page" : "duplex-front-page");
@@ -5811,7 +6017,9 @@
       var id = group[n];
       var r = typeof id === "string" ? byId(state.registrants, id) : id;
       if (!r) continue;
-      var card = isBack ? buildDuplexBack(r, st) : buildLanyardCard(r, st);
+      var card = st.duplex === "holder"
+        ? (isBack ? buildHolderBack(r, st) : buildHolderFront(r, st))
+        : (isBack ? buildDuplexBack(r, st) : buildLanyardCard(r, st));
       card.style.gridColumn = String(cols[n]);
       card.style.gridRow = String(rows[n]);
       card.setAttribute("data-duplex-id", r.id);
@@ -5820,16 +6028,24 @@
       page.appendChild(card);
     }
     addDuplexMarks(page, st, box, isBack);
+    if (st.duplex === "holder") {
+      var lab = document.createElement("div");
+      lab.className = "duplex-page-label";
+      lab.style.top = Math.max(4, box.y / 2 - 2.5) + "mm";
+      lab.textContent = "PAGE " + (sheetNo || 1) + " \u00B7 " + (isBack ? "BACK" : "FRONT");
+      page.appendChild(lab);
+    }
     return page;
   }
   function renderDuplexCards(ids, st, container) {
     applyPrintBox(container, st);
-    var i = 0;
+    var i = 0, sheetNo = 0;
     while (i < ids.length) {
       var group = [];
       for (var k = 0; k < 4 && i < ids.length; k++, i++) group.push(ids[i]);
-      container.appendChild(buildDuplexPage(group, st, false));
-      container.appendChild(buildDuplexPage(group, st, true));
+      sheetNo++;
+      container.appendChild(buildDuplexPage(group, st, false, sheetNo));
+      container.appendChild(buildDuplexPage(group, st, true, sheetNo));
     }
   }
   function tagDuplexPreview(holder, st) {

@@ -422,6 +422,25 @@ t('lanyard prep ticks save on their own and never check anyone in', () => {
   assert.ok(feed.some(ev => ev.d === 'Lanyard: QR code inserted'), JSON.stringify(feed));
 });
 
+t('lanyard holder fields: block, temple times and ordinance reach the app', () => {
+  const fx = JSON.parse(JSON.stringify(fixture));
+  const head = fx.Registrants[0];
+  ['Block', 'Temple Ordinance', 'Temple Session Time', 'Temple Bus'].forEach(h => head.push(h));
+  const n = head.length;
+  fx.Registrants[1][n - 4] = 'Hall Paterson';
+  fx.Registrants[1][n - 3] = 'Endowments';
+  fx.Registrants[1][n - 2] = '10:00 am';
+  fx.Registrants[1][n - 1] = 0.3333333333;   // a raw Sheets time: 8:00 am
+  const g = gas.load(fx);
+  const r = g.get({ action: 'list' }).registrants.find(x => x.id === fx.Registrants[1][0]);
+  assert.strictEqual(r.block, 'Hall Paterson');
+  assert.strictEqual(r.templeOrdinance, 'Endowments');
+  assert.strictEqual(r.templeSession, '10:00 am');
+  assert.strictEqual(r.templeBus, '8:00 am');
+  const other = g.get({ action: 'list' }).registrants.find(x => x.id === fx.Registrants[2][0]);
+  assert.strictEqual(other.templeSession, null);
+});
+
 if (require.main === module) {
   const extra = process.argv[2]; if (extra) require(require('path').resolve(extra));
 }

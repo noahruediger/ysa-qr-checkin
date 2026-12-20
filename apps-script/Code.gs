@@ -241,6 +241,11 @@ function rowToRegistrant_(row, map) {
     // phone can show it as Unknown rather than a blank.
     college: opt('College'),
     room: opt('Room Number'),
+    block: opt('Block'),
+    // Temple day, printed on the back of the lanyard-holder card.
+    templeOrdinance: opt('Temple Ordinance'),
+    templeSession: clockText_(g('Temple Session Time')),
+    templeBus: clockText_(g('Temple Bus')),
     shirtColour: opt('T-Shirt Colour'),
     shirtSize: opt('T-Shirt Size'),
     shirtPaid: opt('Shirt Paid')
@@ -265,6 +270,16 @@ function findRowByQrId_(reg, id) {
   return -1;
 }
 
+// Time-only cells come back as Dates built in the spreadsheet's own time zone, so read them back in it.
+var SHEET_TZ_ = null;
+function sheetTz_() {
+  if (!SHEET_TZ_) {
+    try { SHEET_TZ_ = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone(); } catch (e) { SHEET_TZ_ = null; }
+    SHEET_TZ_ = SHEET_TZ_ || scriptTz_();
+  }
+  return SHEET_TZ_;
+}
+
 function scriptTz_() {
   return Session.getScriptTimeZone() || 'Australia/Brisbane';
 }
@@ -285,6 +300,18 @@ function writeStamp_(sh, row, col, text) {
 // Brisbane-local text for the app. Time-only cells (pickup times) stay "h:mm a"
 // so the phone can still sort them. Full stamps use "d MMM, h:mm a".
 function isDate_(v) { return Object.prototype.toString.call(v) === '[object Date]' && !isNaN(v.getTime()); }
+
+// A time-of-day cell as "8:00 am". Sheets hands time-only cells over as Dates (or a day fraction);
+// typed text such as "10:00 am" passes through as written.
+function clockText_(v) {
+  if (v == null || v === '') return null;
+  if (isDate_(v)) return Utilities.formatDate(v, sheetTz_(), 'h:mm a').toLowerCase();
+  if (typeof v === 'number' && isFinite(v)) {
+    var mins = Math.round((v % 1) * 1440), h = Math.floor(mins / 60) % 24, m = mins % 60;
+    return (h % 12 || 12) + ':' + (m < 10 ? '0' : '') + m + (h < 12 ? ' am' : ' pm');
+  }
+  return String(v).trim() || null;
+}
 
 function asAppTime_(v) {
   if (v == null || v === '') return null;
