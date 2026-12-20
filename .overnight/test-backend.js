@@ -422,6 +422,25 @@ t('lanyard prep ticks save on their own and never check anyone in', () => {
   assert.ok(feed.some(ev => ev.d === 'Lanyard: QR code inserted'), JSON.stringify(feed));
 });
 
+t('trashCard: back to not printed, QR inserted and fob cleared, other ticks kept', () => {
+  const g = fresh(); g.get({ action: 'list' });
+  g.post({ action: 'markPrinted', ids: ['YSA-0004'] });
+  g.post({ action: 'markTask', id: 'YSA-0004', task: 'qr', value: true, by: 'Noah' });
+  g.post({ action: 'markTask', id: 'YSA-0004', task: 'fob', value: true, by: 'Noah' });
+  g.post({ action: 'markTask', id: 'YSA-0004', task: 'pack', value: true, by: 'Noah' });
+  const rev0 = g.get({ action: 'rev' }).rev;
+  const r = g.post({ action: 'trashCard', id: 'YSA-0004', by: 'Noah' });
+  assert.ok(r.ok, JSON.stringify(r));
+  const p = r.registrant;
+  assert.strictEqual(p.qrPrinted, false); assert.ok(!p.qrPrintedAt);
+  assert.strictEqual(p.qrInserted, false); assert.ok(!p.qrInsertedAt); assert.ok(!p.qrInsertedBy);
+  assert.strictEqual(p.fobAttached, false); assert.ok(!p.fobAttachedAt); assert.ok(!p.fobAttachedBy);
+  assert.strictEqual(p.packGiven, true, 'pack tick untouched');
+  assert.strictEqual(g.get({ action: 'rev' }).rev, rev0 + 1, 'rev bumps');
+  const listed = g.get({ action: 'list' }).registrants.find(x => x.id === 'YSA-0004');
+  assert.strictEqual(listed.qrPrinted, false);
+  assert.strictEqual(g.post({ action: 'trashCard', id: 'YSA-9999' }).ok, false);
+});
 t('lanyard holder fields: block, temple times and ordinance reach the app', () => {
   const fx = JSON.parse(JSON.stringify(fixture));
   const head = fx.Registrants[0];

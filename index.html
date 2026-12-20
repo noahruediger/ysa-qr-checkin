@@ -1701,6 +1701,8 @@
   .lanyard-confirm-status { font-size: 15px; font-weight: 600; color: var(--success); margin: 6px 0 4px; }
   .lanyard-confirm.is-done { border-color: var(--success); background: var(--success-tint); }
   .lanyard-big-btn { min-height: 56px; font-size: 17px; margin-top: 10px; }
+  .danger-row { display: flex; gap: 8px; }
+  .danger-row .btn { flex: 1 1 0; min-width: 0; }
   .lanyard-last { font-size: 14px; font-weight: 600; color: var(--success); margin: 2px 0; }
 </style>
 
@@ -1987,7 +1989,7 @@
   // A request that never returns is cut off by trackedFetch's timeout, and a busy Sheet
   // answers "busy" (script lock), so neither can stall this pump.
   var WRITE_STORE = "qrCheckinWriteQueue";
-  var DURABLE_ACTIONS = { checkin: 1, uncheckin: 1, markTask: 1, markPickedUp: 1, setLost: 1, markPrinted: 1, clearReprint: 1 };
+  var DURABLE_ACTIONS = { checkin: 1, uncheckin: 1, markTask: 1, markPickedUp: 1, setLost: 1, markPrinted: 1, clearReprint: 1, trashCard: 1 };
   var durableQueue = [];
   var memQueue = [];
   var writeBusy = false;
@@ -2109,6 +2111,11 @@
     if (!p || typeof localTasks === "undefined") return;
     if (p.action === "markTask" && p.id && localTasks[p.id]) {
       delete localTasks[p.id][p.task];
+      if (!Object.keys(localTasks[p.id]).length) delete localTasks[p.id];
+      saveLocalTasks();
+    }
+    if (p.action === "trashCard" && p.id && localTasks[p.id]) {
+      delete localTasks[p.id].qr; delete localTasks[p.id].fob;
       if (!Object.keys(localTasks[p.id]).length) delete localTasks[p.id];
       saveLocalTasks();
     }
@@ -2290,6 +2297,7 @@
       case "resetPrinted": what = "Reset printing"; who = ""; break;
       case "resetWalkins": what = "Reset scanned walk-in cards"; who = ""; break;
       case "clearReprint": what = "Marked lanyard reprint done"; break;
+      case "trashCard": what = "Trashed lanyard card"; break;
       default: what = String(p.action || "Change");
     }
     return { what: what, who: who };
@@ -2707,6 +2715,9 @@
       if (p.id !== r.id) return;
       r.checkedIn = false;
       r.checkedInAt = null;
+    } else if (p.action === "trashCard") {
+      if (p.id !== r.id) return;
+      clearCardLocally(r);
     } else if (p.action === "markPrinted") {
       var ids = p.ids || (p.id ? [p.id] : []);
       if (ids.indexOf(r.id) === -1) return;
@@ -4675,6 +4686,47 @@
     }).catch(function (err) { setConnStatus("Lost flag saved on this phone — " + err + ". It will retry.", false); });
   }
 
+  // ---------- trash a printed card ----------
+  // The card is binned: back to not printed (so it shows up to reprint) and the lanyard
+  // prep ticks are cleared, because the new card hasn't gone in a lanyard yet.
+  function clearCardLocally(r) {
+    r.qrPrinted = false; r.qrPrintedAt = null;
+    r.qrInserted = false; r.qrInsertedAt = null; r.qrInsertedBy = null;
+    r.fobAttached = false; r.fobAttachedAt = null; r.fobAttachedBy = null;
+  }
+  function askTrashCard(id) {
+    var r = byId(state.registrants, id);
+    if (!r) return;
+    view.confirm = { kind: "trashCard", id: id };
+    render();
+  }
+  function trashCard(id) {
+    var r = byId(state.registrants, id);
+    if (!r) return;
+    var prev = {
+      qrPrinted: r.qrPrinted, qrPrintedAt: r.qrPrintedAt,
+      qrInserted: r.qrInserted, qrInsertedAt: r.qrInsertedAt, qrInsertedBy: r.qrInsertedBy,
+      fobAttached: r.fobAttached, fobAttachedAt: r.fobAttachedAt, fobAttachedBy: r.fobAttachedBy
+    };
+    clearCardLocally(r);
+    if (localTasks[id]) { delete localTasks[id].qr; delete localTasks[id].fob; if (!Object.keys(localTasks[id]).length) delete localTasks[id]; saveLocalTasks(); }
+    lastUpdatedRegistrant = id;
+    render();
+    if (!BACKEND_URL) return;
+    apiPost({ action: "trashCard", id: id, at: nowTime() }).then(function (res) {
+      if (res && res.superseded) return;
+      var current = liveRegistrant(id, r);
+      if (res && res.ok) {
+        if (res.registrant) adoptServerRegistrant(current, res.registrant);
+        setConnStatus("Connected — live off the Sheet", true);
+      } else {
+        Object.keys(prev).forEach(function (k) { current[k] = prev[k]; });
+        setConnStatus("Couldn’t trash the card — " + ((res && res.error) || "the Sheet refused it") + ".", false);
+      }
+      render();
+    }).catch(function (err) { setConnStatus("Card trash saved on this phone — " + err + ". It will retry.", false); });
+  }
+
   // ---------- airport pickup ----------
   function askPickup(id) {
     var r = byId(state.registrants, id);
@@ -4790,6 +4842,7 @@
     if (c.kind === "resetWalkins") { resetWalkins(); return; }
     if (c.kind === "task") { answerTask(c); return; }
     if (c.kind === "lost") { setLost(c.id, true); return; }
+    if (c.kind === "trashCard") { trashCard(c.id); return; }
     var r = byId(state.registrants, c.id);
     if (!r) { render(); return; }
     r.pickedUp = c.next;
@@ -7516,10 +7569,14 @@
           '<div class="id-print-note">' + printNote + '</div>' +
         '</div>';
 
-      var lostSection = r.lost
-        ? '<div class="alert-lost">&#128680; Reported lost at ' + esc(r.lostAt) + (r.lostBy ? ' by ' + esc(r.lostBy) : '') + '</div>' +
-          '<button class="btn btn-block" data-action="toggleLost" data-id="' + r.id + '" type="button">Mark as found</button>'
-        : '<button class="btn btn-block btn-danger" data-action="toggleLost" data-id="' + r.id + '" type="button">&#128680; Mark as lost</button>';
+      var trashBtn = needsLanyardPrep(r)
+        ? '<button class="btn btn-danger" data-action="askTrashCard" data-id="' + r.id + '" type="button">&#128465; Trash card</button>'
+        : '';
+      var lostBtn = r.lost
+        ? '<button class="btn" data-action="toggleLost" data-id="' + r.id + '" type="button">Mark as found</button>'
+        : '<button class="btn btn-danger" data-action="toggleLost" data-id="' + r.id + '" type="button">&#128680; Mark as lost</button>';
+      var lostSection = (r.lost ? '<div class="alert-lost">&#128680; Reported lost at ' + esc(r.lostAt) + (r.lostBy ? ' by ' + esc(r.lostBy) : '') + '</div>' : '') +
+        '<div class="danger-row">' + lostBtn + trashBtn + '</div>';
 
       var tabs =
         '<div class="tabs">' +
@@ -7915,6 +7972,29 @@
     }
     var r = byId(state.registrants, c.id);
     if (!r) return;
+    if (c.kind === "trashCard") {
+      m.innerHTML =
+        '<div class="modal" role="dialog" aria-modal="true" aria-label="Trash card">' +
+          '<h3 class="modal-title">Trash this card?</h3>' +
+          '<div class="modal-person">' + avatarHtml(r) +
+            '<div class="modal-name">' + esc(holderName(r)) + '</div>' +
+            '<div class="modal-sub mono">' + esc(r.id) + '</div>' +
+          '</div>' +
+          '<div class="modal-sub" style="font-size:14px;color:var(--ink);text-align:left">This resets their lanyard:' +
+            '<ul style="margin:6px 0 0 18px;padding:0">' +
+              '<li>Back to <b>not printed</b>, so they show up to print again</li>' +
+              '<li><b>QR code in lanyard</b> unticked</li>' +
+              (isOnsite(r) ? '<li><b>Fob attached</b> unticked</li>' : '') +
+            '</ul>' +
+          '</div>' +
+          '<div class="modal-actions">' +
+            '<button class="btn" data-action="confirmNo" type="button">No</button>' +
+            '<button class="btn btn-danger" data-action="confirmYes" type="button">Yes, trash card</button>' +
+          '</div>' +
+        '</div>';
+      shell.appendChild(m);
+      return;
+    }
     if (c.kind === "lost") {
       m.innerHTML =
         '<div class="modal" role="dialog" aria-modal="true" aria-label="Mark as lost">' +
@@ -8042,6 +8122,7 @@
       else if (action === "manualGo") submitManualId(document.getElementById("manualId").value);
       else if (action === "checkin") checkIn(t.getAttribute("data-id"));
       else if (action === "toggleLost") toggleLost(t.getAttribute("data-id"));
+      else if (action === "askTrashCard") askTrashCard(t.getAttribute("data-id"));
       else if (action === "backFromScanned") backFromScanned();
       else if (action === "personTab") setPersonTab(t.getAttribute("data-tab"));
       else if (action === "askPickup") askPickup(t.getAttribute("data-id"));
