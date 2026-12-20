@@ -1379,6 +1379,9 @@
     overflow: hidden;
   }
   .print-page:last-child { break-after: auto; page-break-after: auto; }
+  /* "Block" sheets (blank walk-in cards): four cards touching in one centred block, one set of cut lines. */
+  .block-page { position: relative; box-sizing: border-box; }
+  .block-page .print-card { outline: none; }
   .print-card {
     width: var(--cw, 82mm);
     height: var(--ch, 130mm);
@@ -5168,9 +5171,9 @@
     { id: "duplex-corner-lines", name: "Double-sided · corner, cut lines", duplex: "corner-lines", cardW: 82, cardH: 130, gap: 0, qr: 50, nameSize: 22, topPad: 17, cutLines: true, showEvent: true, showTeam: false, showDietary: true, showId: true },
     { id: "duplex-centre-lines", name: "Double-sided · centred, cut lines", duplex: "centre-lines", cardW: 82, cardH: 130, gap: 0, qr: 50, nameSize: 22, topPad: 17, cutLines: true, showEvent: true, showTeam: false, showDietary: true, showId: true },
     // Same 95 × 118 mm size as the lanyard-holder cards, touching, so they fit the same holders.
-    { id: "walkin4", name: "Walk-in card 95×118 · 4 per page", cardW: 95, cardH: 118, gap: 0, qr: 55, nameSize: 26, topPad: 8, cutLines: true, showEvent: true, showTeam: false, showDietary: false, showId: true }
+    { id: "walkin4", name: "Walk-in card 95×118 · 4 per page", block: true, cardW: 95, cardH: 118, gap: 0, qr: 55, nameSize: 26, topPad: 8, cutLines: true, showEvent: true, showTeam: false, showDietary: false, showId: true }
   ];
-  var PRESET_FIELDS = ["cardW", "cardH", "gap", "qr", "nameSize", "topPad", "cutLines", "showEvent", "showTeam", "showDietary", "showAllergy", "showId", "fold", "duplex"];
+  var PRESET_FIELDS = ["cardW", "cardH", "gap", "qr", "nameSize", "topPad", "cutLines", "showEvent", "showTeam", "showDietary", "showAllergy", "showId", "fold", "duplex", "block"];
   var customPresets = [];
   try { customPresets = JSON.parse(localStorage.getItem("qrCheckinPrintPresets") || "[]") || []; } catch (e) { customPresets = []; }
 
@@ -5205,11 +5208,12 @@
     // flip still has 5 mm clear of the unprintable strip on the tight edges.
     var kind = duplexKind(o.duplex);
     var fold = !!o.fold && !kind;
-    var gap = kind === "spaced" ? num(o.gap, 0, 16, 6) : (kind ? 0 : num(o.gap, 0, 30, 10));
+    var block = !!o.block && !kind && !fold;
+    var gap = kind === "spaced" ? num(o.gap, 0, 16, 6) : ((kind || block) ? 0 : num(o.gap, 0, 30, 10));
     var edge = 5;
     var boxH = 296; // .print-page height, a hair under A4 so a full sheet doesn't spill an extra blank page
-    var maxW = kind ? (PAGE.w - 2 * edge - gap) / 2 : (fold ? PAGE.w / 2 : PAGE.w - 2 * PAGE.margin);
-    var maxH = kind ? (boxH - 2 * edge - gap) / 2 : (PAGE.h - 2 * PAGE.margin);
+    var maxW = (kind || block) ? (PAGE.w - 2 * edge - gap) / 2 : (fold ? PAGE.w / 2 : PAGE.w - 2 * PAGE.margin);
+    var maxH = (kind || block) ? (boxH - 2 * edge - gap) / 2 : (PAGE.h - 2 * PAGE.margin);
     // The lanyard-holder card is a fixed design sized to the holders (about 97 × 120 mm inside).
     if (kind === "holder") {
       return { fold: false, duplex: kind, cardW: 95, cardH: 118, gap: 0, qr: 55, nameSize: 30, topPad: 0,
@@ -5218,6 +5222,7 @@
     return {
       fold: fold,
       duplex: kind,
+      block: block,
       cardW: num(o.cardW, 30, maxW, 82),
       cardH: num(o.cardH, 30, maxH, 130),
       gap: gap,
@@ -5238,7 +5243,7 @@
 
   function gridFor(st) {
     if (st.fold) return { cols: 1, rows: Math.max(1, Math.floor((PAGE.h - 1) / st.cardH)), perPage: Math.max(1, Math.floor((PAGE.h - 1) / st.cardH)) };
-    if (st.duplex) return { cols: 2, rows: 2, perPage: 4 };
+    if (st.duplex || st.block) return { cols: 2, rows: 2, perPage: 4 };
     var cols = Math.max(1, Math.floor((PAGE.w - 2 * PAGE.margin + st.gap) / (st.cardW + st.gap)));
     var rows = Math.max(1, Math.floor((PAGE.h - 2 * PAGE.margin + st.gap) / (st.cardH + st.gap)));
     return { cols: cols, rows: rows, perPage: cols * rows };
@@ -5319,6 +5324,8 @@
         ? "Fold-over: " + st.cardW + " × " + st.cardH + " mm folded, photo on the back · " + g.perPage + " people per A4 page"
         : st.duplex
         ? duplexBlurb(st)
+        : st.block
+        ? st.cardW + " × " + st.cardH + " mm cards · 4 per A4 page, touching and centred, one set of cut lines"
         : st.cardW + " × " + st.cardH + " mm cards · " + g.perPage + " per A4 page (" + g.cols + " × " + g.rows + ")") +
       pageBit +
       (mod ? ' <span class="is-mod">· unsaved changes</span>' : '');
@@ -5334,7 +5341,7 @@
           (st.duplex === "holder" ? '<div class="preset-summary">Fixed size to fit the lanyard holders. The back shows photo, room, temple and allergies.</div>' : '<div class="preset-grid">' +
             numField("cardW", "Card width", "mm") + numField("cardH", "Card height", "mm") +
             numField("qr", "QR size", "mm") + numField("nameSize", isWalkin ? "Name box size" : "Name size", "pt") +
-            numField("topPad", "Top space", "mm") + ((st.fold || (st.duplex && st.duplex !== "spaced")) ? '' : numField("gap", "Gap between", "mm")) +
+            numField("topPad", "Top space", "mm") + ((st.fold || st.block || (st.duplex && st.duplex !== "spaced")) ? '' : numField("gap", "Gap between", "mm")) +
           '</div>') +
           '<div class="preset-toggles">' +
             (st.duplex === "holder"
@@ -6046,6 +6053,36 @@
     }
     return page;
   }
+  // Single-sided sheets laid out like the lanyard-holder fronts: a 2×2 block of touching cards,
+  // centred, with one outline and a centre cross to cut along.
+  function renderBlockCards(ids, st, container) {
+    applyPrintBox(container, st);
+    var box = { x: (DUPLEX_SHEET_W - 2 * st.cardW) / 2, y: (DUPLEX_SHEET_H - 2 * st.cardH) / 2, w: 2 * st.cardW, h: 2 * st.cardH };
+    var i = 0, pageNo = 0;
+    while (i < ids.length) {
+      pageNo++;
+      var page = document.createElement("div");
+      page.className = "print-page block-page";
+      page.style.gridTemplateColumns = "repeat(2, " + st.cardW + "mm)";
+      page.style.gridTemplateRows = "repeat(2, " + st.cardH + "mm)";
+      page.style.gap = "0";
+      page.style.justifyContent = "start";
+      page.style.alignContent = "start";
+      page.style.paddingTop = box.y + "mm";
+      page.style.paddingLeft = box.x + "mm";
+      for (var k = 0; k < 4 && i < ids.length; k++, i++) {
+        var r = typeof ids[i] === "string" ? byId(state.registrants, ids[i]) : ids[i];
+        if (r) page.appendChild(buildLanyardCard(r, st));
+      }
+      if (st.cutLines) addHolderCutLines(page, box);
+      var lab = document.createElement("div");
+      lab.className = "duplex-page-label";
+      lab.style.top = Math.max(4, box.y / 2 - 2.5) + "mm";
+      lab.textContent = "WALK-IN CARDS \u00B7 PAGE " + pageNo;
+      page.appendChild(lab);
+      container.appendChild(page);
+    }
+  }
   function renderDuplexCards(ids, st, container) {
     applyPrintBox(container, st);
     var i = 0, sheetNo = 0;
@@ -6124,6 +6161,7 @@
     container.classList.toggle("is-duplex", !!st.duplex);
     if (st.fold) { renderFoldCards(ids, st, container); return; }
     if (st.duplex) { renderDuplexCards(ids, st, container); return; }
+    if (st.block) { renderBlockCards(ids, st, container); return; }
     var g = gridFor(st);
     applyPrintBox(container, st);
     var page = null;
