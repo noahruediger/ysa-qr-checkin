@@ -33,7 +33,7 @@ var LOG_LABELS = {
   markPrinted: 'Lanyards printed', markPickedUp: 'Airport pickup',
   markTask: 'Check-in list', resetPrinted: 'Reset printing', resetCheckins: 'Reset check-in data', registerWalkin: 'Walk-in signed up',
   resetWalkins: 'Reset scanned walk-ins',
-  regSubmit: 'Self-registered', clearReprint: 'Reprint done'
+  regSubmit: 'Self-registered', clearReprint: 'Reprint done', trashCard: 'Card trashed'
 };
 
 function logAction_(body, out) {
@@ -51,6 +51,7 @@ function logAction_(body, out) {
     else if (a === 'resetWalkins') detail = (out.deleted || 0) + ' walk-in row' + ((out.deleted || 0) === 1 ? '' : 's') + ' deleted, ' + (out.photosTrashed || 0) + ' photo' + ((out.photosTrashed || 0) === 1 ? '' : 's') + ' trashed';
     else if (a === 'regSubmit') detail = 'On-the-day registration';
     else if (a === 'clearReprint') detail = 'Reprint marked done';
+    else if (a === 'trashCard') detail = 'Back to not printed; QR inserted and fob cleared';
     var ids = a === 'markPrinted' || a === 'resetCheckins' ? '' : String(body.id || (r && r.id) || '');
     appendRecord_(logSheet_(), [
       nowStamp_(),

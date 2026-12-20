@@ -642,6 +642,20 @@ function applyOneRow_(sh, map, rowNum, row, body) {
     return { ok: true, justCheckedIn: !!justIn };
   }
 
+  // Person screen "Trash card": the printed card is binned, so it goes back to not printed
+  // and the two lanyard prep ticks (QR in lanyard, fob attached) are cleared.
+  if (action === 'trashCard') {
+    putCell_(sh, map, rowNum, row, 'QR Printed', 'No');
+    putCell_(sh, map, rowNum, row, 'QR Printed At', '');
+    [['QR Inserted', 'QR Inserted At', 'QR Inserted By'], ['Fob Attached', 'Fob Attached At', 'Fob Attached By']].forEach(function (cols) {
+      if (!map[cols[0]]) return;
+      putCell_(sh, map, rowNum, row, cols[0], 'No');
+      if (map[cols[1]]) putCell_(sh, map, rowNum, row, cols[1], '');
+      putBy_(sh, map, rowNum, row, cols[2], body, false);
+    });
+    return { ok: true };
+  }
+
   // Person screen "Mark reprint done". Printing clears the same flag in markPrinted.
   if (action === 'clearReprint') {
     if (map['Needs Reprint']) putCell_(sh, map, rowNum, row, 'Needs Reprint', 'No');
@@ -816,7 +830,7 @@ function handlePost_(body) {
     });
     return commitWrite_(body, wiped);
   }
-  if (action === 'checkin' || action === 'uncheckin' || action === 'setLost' || action === 'toggleLost' || action === 'markPickedUp' || action === 'markTask' || action === 'clearReprint') {
+  if (action === 'checkin' || action === 'uncheckin' || action === 'setLost' || action === 'toggleLost' || action === 'markPickedUp' || action === 'markTask' || action === 'clearReprint' || action === 'trashCard') {
     return postOneRow_(body);
   }
   if (action === 'markPrinted' || action === 'resetPrinted' || action === 'resetCheckins') return postBulk_(body);

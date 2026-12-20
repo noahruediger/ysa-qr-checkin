@@ -15,7 +15,7 @@
 var REV_ACTIONS = {
   checkin: 1, uncheckin: 1, setLost: 1, toggleLost: 1, markPrinted: 1,
   markPickedUp: 1, markTask: 1, resetPrinted: 1, resetCheckins: 1, registerWalkin: 1, resetWalkins: 1,
-  regSubmit: 1, clearReprint: 1
+  regSubmit: 1, clearReprint: 1, trashCard: 1
 };
 
 var LOST_PROP = 'lostPeople';   // JSON { "YSA-0001": { name, team, at, by } }
@@ -100,6 +100,7 @@ function feedDetail_(body, r, out) {
   if (a === 'registerWalkin') return 'Walk-in signed up';
   if (a === 'regSubmit') return 'Registered on the day';
   if (a === 'clearReprint') return 'Lanyard reprint done';
+  if (a === 'trashCard') return 'Lanyard card trashed';
   return String(a);
 }
 
