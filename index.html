@@ -3374,6 +3374,7 @@
   var view = defaultView();
   var lastUpdatedRegistrant = null;
   var lastPrintedBatch = [];
+  var printPhotosMissing = 0;
 
   // camera plumbing (kept outside `view` since it holds live browser handles, not data)
   var cameraStream = null;
@@ -4732,7 +4733,9 @@
   function answerPickup(yes) {
     var c = view.confirm;
     view.confirm = null;
+    if (c && c.kind === "photosMissing" && !yes) view.printBusy = false;
     if (!yes || !c) { render(); return; }
+    if (c.kind === "photosMissing") { printWithMissingPhotos(c); return; }
     if (c.kind === "deletePreset") { deletePreset(c.scope); return; }
     if (c.kind === "resetPrinted") { resetPrinted(); return; }
     if (c.kind === "resetCheckins") { resetCheckins(); return; }
@@ -5634,7 +5637,7 @@
       delete printPhotoWait[key];
       waiters.forEach(function (fn) { fn(val || null); });
     };
-    var timer = setTimeout(function () { finish(null); }, 12000);
+    var timer = setTimeout(function () { finish(null); }, 45000);
     loadPrintImage(r, function (img) {
       if (!img) { finish(null); return; }
       finish(compressLoadedPhoto(img, st) || null);
@@ -5659,7 +5662,7 @@
     var pump = function () {
       if (finished) return;
       if (cursor >= queue.length && inflight === 0) { finish(); return; }
-      while (inflight < 4 && cursor < queue.length) {
+      while (inflight < PRINT_PHOTO_PARALLEL && cursor < queue.length) {
         inflight++;
         (function (person) {
           compressPrintPhoto(person, st, function () {
@@ -5674,7 +5677,40 @@
       }
     };
     pump();
-    setTimeout(finish, 90000);
+    // No overall cut-off: each photo settles on its own (loaded, failed, or its 45s limit), so this
+    // waits for the whole batch. A fixed 90s used to cut 200-person batches off after ~50 photos
+    // and print initials for everyone else.
+  }
+  var PRINT_PHOTO_PARALLEL = 6;
+  // People in this batch with a photo on file that still isn't ready to print.
+  function missingPrintPhotos(ids) {
+    var out = [];
+    ids.forEach(function (id) {
+      var r = typeof id === "string" ? byId(state.registrants, id) : id;
+      if (r && r.photo && !printPhotoCache[photoCacheKey(r)]) out.push(r);
+    });
+    return out;
+  }
+  function printPhotoToast(text) {
+    view.printToast = text;
+    var toast = document.querySelector("#screen .toast");
+    if (toast) toast.textContent = text; else render();
+  }
+  // Load every photo in the batch, then retry any that failed once, then call done().
+  function loadBatchPhotos(ids, st, done) {
+    var total = 0;
+    prepareDuplexPhotos(ids, st, function () {
+      var failed = missingPrintPhotos(ids);
+      if (!failed.length) { done(); return; }
+      failed.forEach(function (r) { delete printPhotoCache[photoCacheKey(r)]; });
+      printPhotoToast("Photos: " + (total - failed.length) + " of " + total + " ready. Trying " + failed.length + " again\u2026");
+      prepareDuplexPhotos(failed.map(function (r) { return r.id; }), st, done, function (d, t) {
+        printPhotoToast("Photos: " + (total - failed.length) + " of " + total + " ready. Trying again: " + d + " of " + t + "\u2026");
+      });
+    }, function (d, t) {
+      total = t;
+      printPhotoToast("Loading photos: " + d + " of " + t + " ready. The PDF opens once they\u2019re all in.");
+    });
   }
   function applyPrintBox(container, st) {
     container.classList.toggle("no-cut", !st.cutLines);
@@ -6152,7 +6188,7 @@
       if (finished) return;
       imgs.forEach(function (img) { if (!(img.complete && img.naturalWidth)) giveUp(img); });
       finish();
-    }, 8000);
+    }, 30000);
   }
 
   // target: where to draw (default: the hidden #printSheet that window.print() uses). The Print
@@ -6269,7 +6305,10 @@
     if (!keepRest) view.selected = new Set();
     var remaining = view.selected.size;
     view.printToast = ids.length + (ids.length === 1 ? " lanyard marked as printed." : " lanyards marked as printed.") +
-      (remaining ? " " + remaining + " still selected — print the next batch." : "");
+      (remaining ? " " + remaining + " still selected — print the next batch." : "") +
+      (printPhotosMissing ? " " + printPhotosMissing + (printPhotosMissing === 1 ? " photo" : " photos") +
+        " printed with initials because the photo wouldn't load." : "");
+    printPhotosMissing = 0;
     view.printBusy = false;
     document.body.classList.add("printing");
     if (PSCOPE.lanyard.st.fold || PSCOPE.lanyard.st.duplex) {
@@ -6313,21 +6352,39 @@
       ids = duplexJob(ids).ids;
       if (!ids.length) return;
       view.printBusy = true;
-      view.printToast = "Preparing photos\u2026";
+      view.printToast = "Loading photos\u2026";
       render();
-      prepareDuplexPhotos(ids, st, function () {
-        view.printToast = "";
-        renderPrintCards(ids, st);
-        markPrintedThen(ids);
-      }, function (done, total) {
-        view.printToast = "Preparing photos\u2026 " + done + " of " + total;
-        var toast = document.querySelector("#screen .toast");
-        if (toast) toast.textContent = view.printToast;
-      });
+      loadBatchPhotos(ids, st, function () { photosReadyThenPrint(ids, st); });
       return;
     }
     renderPrintCards(ids, st);
     markPrintedThen(ids);
+  }
+
+  function photosReadyThenPrint(ids, st) {
+    var missing = missingPrintPhotos(ids);
+    view.printToast = "";
+    if (missing.length) {
+      view.confirm = { kind: "photosMissing", ids: ids, names: missing.map(function (r) { return r.name; }) };
+      render();
+      return;
+    }
+    printPhotosMissing = 0;
+    renderPrintCards(ids, st);
+    markPrintedThen(ids);
+  }
+  function retryMissingPhotos(c) {
+    var st = PSCOPE.lanyard.st;
+    missingPrintPhotos(c.ids).forEach(function (r) { delete printPhotoCache[photoCacheKey(r)]; });
+    view.confirm = null;
+    view.printToast = "Loading photos\u2026";
+    render();
+    loadBatchPhotos(c.ids, st, function () { photosReadyThenPrint(c.ids, st); });
+  }
+  function printWithMissingPhotos(c) {
+    printPhotosMissing = c.names.length;
+    renderPrintCards(c.ids, PSCOPE.lanyard.st);
+    markPrintedThen(c.ids);
   }
 
   function reprintOne(id) {
@@ -7100,7 +7157,7 @@
             (view.selected.size ? '<button class="back-link" data-action="clearSelection" type="button">Clear</button>' : '<span></span>') +
           '</div>' +
           '<button class="btn btn-primary btn-block" data-action="generatePrint" type="button"' + (printCount && !view.printBusy ? '' : ' disabled') + '>' +
-            (view.printBusy ? 'Preparing photos\u2026' : 'Generate &amp; print (' + printCount + ')') +
+            (view.printBusy ? 'Loading photos\u2026' : 'Generate &amp; print (' + printCount + ')') +
           '</button>' +
         '</div>' +
         '</div>' +
@@ -7663,6 +7720,27 @@
     var m = document.createElement("div");
     m.id = "confirmModal";
     m.className = "modal-backdrop";
+    if (c.kind === "photosMissing") {
+      var nMiss = c.names.length;
+      var shown = c.names.slice(0, 12).map(function (nm) { return '<li>' + esc(nm) + '</li>'; }).join("");
+      m.innerHTML =
+        '<div class="modal" role="dialog" aria-modal="true" aria-label="Photos not ready">' +
+          '<h3 class="modal-title">' + nMiss + (nMiss === 1 ? ' photo isn\u2019t' : ' photos aren\u2019t') + ' ready</h3>' +
+          '<div class="modal-sub" style="font-size:14px;color:var(--ink);text-align:left">' +
+            (c.ids.length - nMiss) + ' of ' + c.ids.length + ' are loaded. ' +
+            (nMiss === 1 ? 'This one' : 'These') + ' still wouldn\u2019t load after a retry, so ' + (nMiss === 1 ? 'it' : 'they') +
+            ' would print with initials instead of a photo:' +
+            '<ul style="margin:8px 0 0 18px;padding:0">' + shown + (nMiss > 12 ? '<li>and ' + (nMiss - 12) + ' more</li>' : '') + '</ul>' +
+          '</div>' +
+          '<div class="modal-actions" style="flex-wrap:wrap">' +
+            '<button class="btn" data-action="confirmNo" type="button">Cancel</button>' +
+            '<button class="btn" data-action="retryPrintPhotos" type="button">Try again</button>' +
+            '<button class="btn btn-yes" data-action="confirmYes" type="button">Print anyway</button>' +
+          '</div>' +
+        '</div>';
+      shell.appendChild(m);
+      return;
+    }
     if (c.kind === "deletePreset") {
       var pr = findPreset(scopeOf(c.scope).id);
       m.innerHTML =
@@ -7892,6 +7970,7 @@
       else if (action === "toggleLanyard") toggleLanyard(t.getAttribute("data-id"), t.getAttribute("data-task"));
       else if (action === "confirmYes") answerPickup(true);
       else if (action === "confirmNo") answerPickup(false);
+      else if (action === "retryPrintPhotos") { if (view.confirm && view.confirm.kind === "photosMissing") retryMissingPhotos(view.confirm); }
       else if (action === "presetToggleEdit") { var pse = scopeOf(pscopeOf(t)); pse.edit = !pse.edit; render(); }
       else if (action === "presetSaveNew") savePresetNew(pscopeOf(t));
       else if (action === "presetSaveOver") savePresetOver(pscopeOf(t));
