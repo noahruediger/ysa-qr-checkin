@@ -3128,6 +3128,8 @@
     });
   }
 
+  function hasQrId(r) { return !!(r && String(r.id == null ? "" : r.id).trim()); }
+
   function loadFromBackend() {
     if (!BACKEND_URL) return;
     setConnStatus("Loading from Sheet…", false);
@@ -3143,7 +3145,8 @@
         bootFail("Couldn’t load the Sheet — " + why);
         return;
       }
-      state.registrants = data.registrants.map(mapServerRegistrant);
+      // Rows without a QR ID are empty Sheet rows, not people (older Sheet scripts send them).
+      state.registrants = data.registrants.filter(hasQrId).map(mapServerRegistrant);
       if (typeof data.rev === "number") liveRev = data.rev;
       mergeLocalWalkins();
       applySheetWalkinPrinted(data);
@@ -3189,7 +3192,7 @@
     var c = null;
     try { c = JSON.parse(localStorage.getItem(PEOPLE_CACHE_STORE) || "null"); } catch (e) { c = null; }
     if (!c || c.url !== BACKEND_URL || !c.data || !c.data.registrants || !c.data.registrants.length) return false;
-    state.registrants = c.data.registrants.map(mapServerRegistrant);
+    state.registrants = c.data.registrants.filter(hasQrId).map(mapServerRegistrant);
     mergeLocalWalkins();
     applySheetWalkinPrinted(c.data);
     peopleCacheAt = c.savedAt;
@@ -4862,7 +4865,7 @@
   function applyPeopleSnapshot(data) {
     var prev = {};
     state.registrants.forEach(function (r) { prev[r.id] = r; });
-    state.registrants = (data.registrants || []).map(function (raw) {
+    state.registrants = (data.registrants || []).filter(hasQrId).map(function (raw) {
       var mapped = mapServerRegistrant(raw);
       var old = prev[mapped.id];
       if (!old) return mapped;
