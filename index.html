@@ -2745,6 +2745,8 @@
       college: r.college || null,
       room: r.room || null,
       block: r.block || null,
+      firstName: r.firstName ? String(r.firstName).trim() : null,
+      lastName: r.lastName ? String(r.lastName).trim() : null,
       templeOrdinance: r.templeOrdinance || null,
       templeSession: r.templeSession || null,
       templeBus: r.templeBus || null,
@@ -5762,6 +5764,11 @@
     if (/seal/i.test(s)) return "Sealings";
     return s;
   }
+  // The lanyard shows their actual first and last name, not the preferred name the rest of the app uses.
+  function holderName(r) {
+    var full = [r.firstName, r.lastName].filter(function (x) { return x; }).join(" ").trim();
+    return full || r.name || "";
+  }
   function holderCollege(c) {
     var s = String(c || "").trim();
     return s && !/college/i.test(s) ? s + " College" : s;
@@ -5797,8 +5804,9 @@
     var card = holdEl("div", "hold-card hold-front");
     if (st.showEvent) card.appendChild(holdEl("div", "hold-ev", "2026 BRISBANE YSA CONVENTION"));
     var box = holdEl("div", "hold-namebox");
-    var nm = holdEl("div", "hold-name", r.name || "");
-    nm.style.fontSize = holderNameMm(r.name || "") + "mm";
+    var shown = holderName(r);
+    var nm = holdEl("div", "hold-name", shown);
+    nm.style.fontSize = holderNameMm(shown) + "mm";
     box.appendChild(nm);
     card.appendChild(box);
     card.appendChild(makeQrCanvas(r.id, 400));
@@ -5822,12 +5830,12 @@
       img.referrerPolicy = "no-referrer";
       img.setAttribute("data-print-photo-id", r.id);
       img.addEventListener("error", function () {
-        if (img.parentNode) img.parentNode.replaceChild(duplexPlaceholderEl(r.name), img);
+        if (img.parentNode) img.parentNode.replaceChild(duplexPlaceholderEl(holderName(r)), img);
       });
       img.src = src;
       wrap.appendChild(img);
     } else {
-      wrap.appendChild(duplexPlaceholderEl(r.name));
+      wrap.appendChild(duplexPlaceholderEl(holderName(r)));
     }
     card.appendChild(wrap);
 
