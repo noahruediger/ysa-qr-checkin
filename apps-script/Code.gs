@@ -152,6 +152,9 @@ function followUps_(row, map) {
 // A Sheet without a Ticket column shows everyone, as before.
 var HIDDEN_TICKET_RE = /^\s*(cancel|refund|no\s*ticket)/i;
 function isHiddenRow_(row, map) {
+  // A row with no QR ID isn't a person: usually an empty row under the list that some column
+  // (a checkbox, a formula) still reaches, which makes getLastRow() run past the real data.
+  if (map['QR ID'] && !String(row[map['QR ID'] - 1] == null ? '' : row[map['QR ID'] - 1]).trim()) return true;
   if (!map['Ticket']) return false;
   return HIDDEN_TICKET_RE.test(String(row[map['Ticket'] - 1] == null ? '' : row[map['Ticket'] - 1]));
 }

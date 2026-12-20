@@ -441,6 +441,18 @@ t('lanyard holder fields: block, temple times and ordinance reach the app', () =
   assert.strictEqual(other.templeSession, null);
 });
 
+t('empty rows under the list (no QR ID) are not sent as people', () => {
+  const fx = JSON.parse(JSON.stringify(fixture));
+  const width = fx.Registrants[0].length;
+  for (let i = 0; i < 5; i++) { const row = new Array(width).fill(''); row[width - 1] = 'FALSE'; fx.Registrants.push(row); }
+  const g = gas.load(fx);
+  const all = g.get({ action: 'list' }).registrants;
+  assert.strictEqual(all.length, 30);
+  assert.ok(all.every(r => r.id));
+  const page = g.get({ action: 'list', offset: '0', limit: '100' });
+  assert.strictEqual(page.total, 30);
+});
+
 if (require.main === module) {
   const extra = process.argv[2]; if (extra) require(require('path').resolve(extra));
 }
