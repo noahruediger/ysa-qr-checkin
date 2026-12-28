@@ -222,6 +222,9 @@ function rowToRegistrant_(row, map) {
     qrInsertedAt: map['QR Inserted At'] ? asAppTime_(row[map['QR Inserted At'] - 1]) : null,
     fobAttached: map['Fob Attached'] ? yes(row[map['Fob Attached'] - 1]) : false,
     fobAttachedAt: map['Fob Attached At'] ? asAppTime_(row[map['Fob Attached At'] - 1]) : null,
+    fobPrinted: map['Fob Label Printed'] ? yes(row[map['Fob Label Printed'] - 1]) : false,
+    fobPrintedAt: map['Fob Label Printed At'] ? asAppTime_(row[map['Fob Label Printed At'] - 1]) : null,
+    fobPrintedBy: opt('Fob Label Printed By'),
     fobLabelled: map['Fob Labelled'] ? yes(row[map['Fob Labelled'] - 1]) : false,
     fobLabelledAt: map['Fob Labelled At'] ? asAppTime_(row[map['Fob Labelled At'] - 1]) : null,
     fobLabelledBy: opt('Fob Labelled By'),
@@ -673,6 +676,12 @@ function applyOneRow_(sh, map, rowNum, row, body) {
       putCell_(sh, map, rowNum, row, 'QR Printed', 'Yes');
       putStamp_(sh, map, rowNum, row, 'QR Printed At', nowStamp_());
     }
+    // Likewise a fob that's been labelled must have had its label printed.
+    if (body.task === 'foblabel' && on && map['Fob Label Printed'] && !rowIsYes_(row, map, 'Fob Label Printed')) {
+      putCell_(sh, map, rowNum, row, 'Fob Label Printed', 'Yes');
+      putStamp_(sh, map, rowNum, row, 'Fob Label Printed At', nowStamp_());
+      putBy_(sh, map, rowNum, row, 'Fob Label Printed By', body, true);
+    }
     var justIn = (body.task === 'pack' || body.task === 'shirt' || body.task === 'fobgiven') ? syncCheckedInFromTasks_(sh, map, rowNum, row, body) : false;
     return { ok: true, justCheckedIn: !!justIn };
   }
@@ -723,6 +732,7 @@ var TASK_COLUMNS = {
   shirt: ['Shirt Given', 'Shirt Given At', 'Shirt Given By'],
   printed: ['QR Printed', 'QR Printed At', ''],
   qr: ['QR Inserted', 'QR Inserted At', 'QR Inserted By'],
+  fobprinted: ['Fob Label Printed', 'Fob Label Printed At', 'Fob Label Printed By'],
   foblabel: ['Fob Labelled', 'Fob Labelled At', 'Fob Labelled By'],
   fob: ['Fob Attached', 'Fob Attached At', 'Fob Attached By']
 };
@@ -825,6 +835,28 @@ function postBulk_(body) {
       return { ok: true, printed: ids };
     }
 
+    // Print > Envelope stickers "Mark as printed": tick Fob label printed for a whole batch.
+    if (action === 'markFobPrinted') {
+      var fobIds = {}, fobCount = 0;
+      (body.ids || []).forEach(function (id) { fobIds[String(id).trim()] = true; });
+      if (lastRow < 2) return { ok: true, count: 0 };
+      var nF = lastRow - 1, idsF = sh.getRange(2, col_(map, 'QR ID'), nF, 1).getValues();
+      var cols3 = ['Fob Label Printed', 'Fob Label Printed At', 'Fob Label Printed By'].map(function (h) { return col_(map, h); });
+      var vals3 = cols3.map(function (c) { return sh.getRange(2, c, nF, 1).getValues(); });
+      var set3 = ['Yes', nowStamp_(), String(body.by || '').slice(0, 60)];
+      for (var f = 0; f < nF; f++) {
+        if (!fobIds[String(idsF[f][0]).trim()] || String(vals3[0][f][0]).trim().toLowerCase() === 'yes') continue;
+        fobCount++;
+        for (var q = 0; q < 3; q++) vals3[q][f] = [set3[q]];
+      }
+      if (fobCount) cols3.forEach(function (c, q) {
+        var rng = sh.getRange(2, c, nF, 1);
+        if (q === 1) rng.setNumberFormat('@');
+        rng.setValues(vals3[q]);
+      });
+      return { ok: true, count: fobCount };
+    }
+
     // Settings "Reset check-in data" (Admin only): everyone back to not checked in, no pack, fob or shirt
     // given and no airport pickup, with the times and staff names cleared. Lost flags and printing
     // are left alone. One write per column.
@@ -913,7 +945,7 @@ function handlePost_(body) {
   if (action === 'checkin' || action === 'uncheckin' || action === 'setLost' || action === 'toggleLost' || action === 'markPickedUp' || action === 'markTask' || action === 'clearReprint' || action === 'trashCard' || action === 'setQuickPrint') {
     return postOneRow_(body);
   }
-  if (action === 'markPrinted' || action === 'resetPrinted' || action === 'resetCheckins') return postBulk_(body);
+  if (action === 'markPrinted' || action === 'markFobPrinted' || action === 'resetPrinted' || action === 'resetCheckins') return postBulk_(body);
   return { ok: false, error: 'Unknown action: ' + action };
 }
 
@@ -925,7 +957,7 @@ var EXTRA_COLUMNS = ['Team', 'QR Printed', 'QR Printed At', 'Checked In', 'Check
   'Checked In By', 'Lost By', 'Pack Given By', 'Shirt Given By', 'Picked Up By', 'Needs Reprint',
   'QR Inserted', 'QR Inserted At', 'QR Inserted By', 'Fob Attached', 'Fob Attached At', 'Fob Attached By',
   'Fob Labelled', 'Fob Labelled At', 'Fob Labelled By', 'Fob Received', 'Fob Received At', 'Fob Received By',
-  'Quick Print', 'Quick Print At'];
+  'Quick Print', 'Quick Print At', 'Fob Label Printed', 'Fob Label Printed At', 'Fob Label Printed By'];
 // Columns that are never sent to phones (government-style ID images etc.). Edit to suit.
 var HIDE_COLUMNS = [/id photo/i, /passport/i, /licen[cs]e/i, /^please attach a clear/i];
 

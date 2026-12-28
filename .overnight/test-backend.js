@@ -243,6 +243,13 @@ t('ticking attached also marks printed; fob labelled starts blank', () => {
   assert.ok(r.qrPrinted && r.qrInserted && !r.checkedIn);
   assert.ok(g.post({ action: 'markTask', id: 'YSA-0001', task: 'foblabel', value: true }).registrant.fobLabelled);
 });
+t('fob label printed: single tick, batch, and fob labelled implies it', () => {
+  const g = fresh(); const p = id => g.get({ action: 'list' }).registrants.find(x => x.id === id);
+  assert.ok(g.post({ action: 'markTask', id: 'YSA-0001', task: 'fobprinted', value: true, by: 'Noah' }).registrant.fobPrinted); assert.ok(!p('YSA-0001').checkedIn);
+  const r = g.post({ action: 'markFobPrinted', ids: ['YSA-0001', 'YSA-0002', 'YSA-0003'], by: 'Ella' }); assert.strictEqual(r.count, 2);
+  assert.strictEqual(p('YSA-0001').fobPrintedBy, 'Noah'); assert.strictEqual(p('YSA-0003').fobPrintedBy, 'Ella'); assert.ok(!p('YSA-0005').fobPrinted);
+  const l = g.post({ action: 'markTask', id: 'YSA-0005', task: 'foblabel', value: true, by: 'B' }).registrant; assert.ok(l.fobPrinted && l.fobLabelled);
+});
 t('writes leave formula columns between them alone', () => {
   const head = ['QR ID','First Name','Checked In','Temple Bus','Pack Given'];
   const g = gas.load({ Registrants: [head, ['YSA-0001','A','No','=FORMULA','No']] });
