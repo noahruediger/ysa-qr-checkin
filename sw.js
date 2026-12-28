@@ -10,11 +10,12 @@
  *
  * When you change sw.js itself, bump VERSION so phones replace the old cache.
  */
-var VERSION = 'qr-checkin-v4';
+var VERSION = 'qr-checkin-v5';
 var SHELL = [
   './',
   './index.html',
   './register.html',
+  './walkin.html',
   './manifest.webmanifest',
   './vendor/qrious.min.js',
   './vendor/jsQR.js',
@@ -85,13 +86,15 @@ self.addEventListener('fetch', function (event) {
   var url = new URL(req.url);
   if (isApi(url)) return;                                   // live data: never cached
   if (req.mode === 'navigate') {
-    var shellKey = /register\.html$/i.test(url.pathname) ? './register.html' : './index.html';
+    var own = /(register|walkin)\.html$/i.exec(url.pathname);
+    var shellKey = own ? './' + own[0].toLowerCase() : './index.html';
     event.respondWith(networkFirst(req, shellKey));
     return;
   }
   if (isFont(url)) { event.respondWith(cacheFirst(req)); return; }
   if (url.origin === self.location.origin) {
-    if (/register\.html$/i.test(url.pathname)) { event.respondWith(networkFirst(req, './register.html')); return; }
+    var page = /(register|walkin)\.html$/i.exec(url.pathname);
+    if (page) { event.respondWith(networkFirst(req, './' + page[0].toLowerCase())); return; }
     if (/\/index\.html$|\/$/.test(url.pathname)) { event.respondWith(networkFirst(req, './index.html')); return; }
     event.respondWith(cacheFirst(req));
   }

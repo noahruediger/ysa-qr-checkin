@@ -1379,6 +1379,10 @@
     page-break-after: always;
     overflow: hidden;
   }
+  .walkin-sign { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 296mm; box-sizing: border-box; padding: 14mm; color: #000; background: #fff; text-align: center; font-family: Arial, sans-serif; }
+  .ws-event { font-size: 18pt; } .ws-title { font-size: 46pt; font-weight: 700; margin: 3mm 0 8mm; }
+  .ws-qr { width: 118mm; height: 118mm; image-rendering: pixelated; }
+  .ws-steps { font-size: 19pt; line-height: 1.5; text-align: left; margin: 10mm 0 0; padding-left: 10mm; }
   .sticker-page { display: block; }
   .sticker-page svg { display: block; width: 210mm; height: 297mm; }
   .print-page:last-child { break-after: auto; page-break-after: auto; }
@@ -2531,7 +2535,7 @@
       checkedIn: false, checkedInAt: null,
       qrPrinted: true, qrPrintedAt: "Blank card",
       lost: false, lostAt: null, needsPickup: false, pickupTime: null,
-      details: [["QR ID", w.id], ["Name", w.name], ["Ward", w.ward || ""], ["Walk-in", "Yes"], ["Registered At", w.at || ""]],
+      details: [["QR ID", w.id], ["Name", w.name], ["Ward", w.ward || ""], ["Phone", w.phone || ""], ["Email", w.email || ""], ["Walk-in", "Yes"], ["Registered At", w.at || ""]],
       pickedUp: false, pickedUpAt: null, team: null, photo: w.photo || null,
       shirtSize: null, shirtColour: null, shirtPaid: null, college: null, room: null,
       packGiven: !!(localTasks[w.id] && localTasks[w.id].pack), packGivenAt: (localTasks[w.id] && localTasks[w.id].pack) || null,
@@ -2564,7 +2568,7 @@
       var onServer = byId(state.registrants, id);
       if (onServer && onServer.fromServer) { w.synced = true; saveLocalWalkins(); return; }
       walkinSending[id] = true;
-      apiPost({ action: "registerWalkin", id: w.id, name: w.name, ward: w.ward || "", photo: w.photo || "", at: w.at })
+      apiPost({ action: "registerWalkin", id: w.id, name: w.name, ward: w.ward || "", phone: w.phone || "", email: w.email || "", photo: w.photo || "", at: w.at })
         .then(function (res) {
           walkinSending[id] = false;
           if (res && res.ok) { w.synced = true; saveLocalWalkins(); }
@@ -4748,10 +4752,28 @@
   // ---------- walk-in sign-up ----------
   function openWalkin(id) {
     view.screen = "walkin";
-    view.walkin = { id: id, name: "", ward: "", photo: null, saving: false, error: "", photoBusy: false };
+    view.walkin = { id: id, name: "", phone: "", email: "", ward: "", self: null, looking: !!BACKEND_URL, photo: null, saving: false, error: "", photoBusy: false };
     render();
     var n = document.getElementById("walkinName");
     if (n) n.focus();
+    if (BACKEND_URL) loadWalkinPending(view.walkin);
+  }
+  // They may have typed their details in on their own phone (walkin.html). Never overwrites what staff typed.
+  function loadWalkinPending(w) {
+    trackedFetch(apiUrl({ action: "walkinPending", id: w.id })).then(function (d) {
+      if (view.walkin !== w) return;
+      w.looking = false;
+      var p = d && d.ok && d.pending;
+      if (p) { w.self = p; ["name", "phone", "email", "ward"].forEach(function (k) { if (!w[k]) w[k] = p[k] || ""; }); }
+      renderKeepingField();
+    }).catch(function () { if (view.walkin === w) { w.looking = false; renderKeepingField(); } });
+  }
+  function renderKeepingField() {
+    var a = document.activeElement, id = a && a.id, pos = null;
+    try { pos = a.selectionStart; } catch (e) { /* email boxes don't have one */ }
+    renderKeepingScroll();
+    var n = id && document.getElementById(id);
+    if (n && n.focus) { n.focus(); try { if (pos != null) n.setSelectionRange(pos, pos); } catch (e2) { /* same */ } }
   }
 
   function cancelWalkin() { view.walkin = null; view.screen = "tab"; render(); }
@@ -4787,11 +4809,15 @@
     if (!w || w.saving) return;
     w.name = w.name.replace(/\s+/g, " ").trim();
     w.ward = w.ward.replace(/\s+/g, " ").trim();
+    w.phone = w.phone.trim(); w.email = w.email.trim();
     if (!w.name) { w.error = "Type their name (the same as on their card)."; render(); return; }
+    var digits = w.phone.replace(/\D/g, "").length;
+    if (w.phone && (!/^[0-9+\-().\s]+$/.test(w.phone) || digits < 8 || digits > 15)) { w.error = "Check the phone number."; render(); return; }
+    if (w.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(w.email)) { w.error = "Check the email address."; render(); return; }
     if (!w.photo) { w.error = "Take a photo of them first — it's how security can identify them later."; render(); return; }
     if (byId(state.registrants, w.id)) { w.error = w.id + " is already linked to someone. Give them a different blank card."; render(); return; }
 
-    var rec = { id: w.id, name: w.name, ward: w.ward, photo: w.photo, at: nowTime(), synced: false };
+    var rec = { id: w.id, name: w.name, phone: w.phone, email: w.email, ward: w.ward, photo: w.photo, at: nowTime(), synced: false };
     var finish = function (serverReg) {
       localWalkins[rec.id] = rec;
       saveLocalWalkins();
@@ -4808,7 +4834,7 @@
     if (!BACKEND_URL) { finish(null); return; }
     w.saving = true; w.error = ""; render();
     setConnStatus("Saving walk-in…", false);
-    apiPost({ action: "registerWalkin", id: rec.id, name: rec.name, ward: rec.ward, photo: rec.photo, at: rec.at })
+    apiPost({ action: "registerWalkin", id: rec.id, name: rec.name, phone: rec.phone, email: rec.email, ward: rec.ward, photo: rec.photo, at: rec.at })
       .then(function (res) {
         if (res && res.ok) {
           rec.synced = true;
@@ -4923,11 +4949,56 @@
   }
 
   function walkinsTabsHtml() {
-    var t = view.walkinsTab === "print" ? "print" : "list";
+    var t = view.walkinsTab;
     return '<div class="tabs">' +
       '<button class="tab-btn' + (t === "list" ? ' active' : '') + '" data-action="walkinsTab" data-tab="list" type="button">Signed up</button>' +
       '<button class="tab-btn' + (t === "print" ? ' active' : '') + '" data-action="walkinsTab" data-tab="print" type="button">Print blank cards</button>' +
+      '<button class="tab-btn' + (t === "qr" ? ' active' : '') + '" data-action="walkinsTab" data-tab="qr" type="button">Sign-up QR</button>' +
     '</div>';
+  }
+
+  // ---------- Other > Walk-ins > Sign-up QR ----------
+  // One QR for everyone: opens walkin.html, where they scan their own blank card and type their details.
+  var walkinLinkState = {};
+  function loadWalkinLink() {
+    if (walkinLinkState.url || walkinLinkState.loading || walkinLinkState.error) return;
+    if (!BACKEND_URL) { walkinLinkState = { error: "Connect to the Sheet first (Settings)." }; return; }
+    walkinLinkState = { loading: true };
+    var pageHere = location.href.replace(/[#?].*$/, "").replace(/[^/]*$/, "") + "register.html";
+    trackedFetch(apiUrl({ action: "walkinLink", page: pageHere })).then(function (d) {
+      walkinLinkState = d && d.ok && d.url ? { url: d.url } : { error: "Couldn’t make the sign-up QR — " + friendlyErr(d && d.error) };
+    }).catch(function (err) { walkinLinkState = { error: "Couldn’t reach the Sheet (" + err + ")." }; }).then(function () {
+      if (view.otherPage === "walkins" && view.walkinsTab === "qr") renderKeepingScroll();
+    });
+  }
+  function walkinQrHtml() {
+    loadWalkinLink();
+    var s = walkinLinkState;
+    if (s.error) return '<div class="card reg-qr-card"><div class="field-error">' + esc(s.error) + '</div><button class="btn" data-action="walkinLinkRetry" type="button">Try again</button></div>';
+    if (!s.url) return '<div class="card reg-qr-card"><div class="reg-wait">Making the sign-up QR&hellip;</div></div>';
+    return '<div class="card reg-qr-card">' +
+      '<div class="reg-qr-title">Walk-ins fill in their own details</div>' +
+      '<p class="reg-qr-sub">Give them a blank card. They scan this with their phone, scan the card, and type their name, mobile and email. The card stays switched off until you scan it here and tap Activate card.</p>' +
+      '<div class="reg-qr-box" id="walkinQrBox"></div>' +
+      '<div class="reg-link-row"><input class="text-input mono" id="walkinLinkField" type="text" readonly value="' + esc(s.url) + '" aria-label="Sign-up link">' +
+        '<button class="btn" data-action="copyWalkinLink" type="button">Copy link</button></div>' +
+      '<button class="btn btn-primary btn-block" data-action="printWalkinSign" type="button">Print a sign with this QR</button>' +
+    '</div>';
+  }
+  function bindWalkinQr() {
+    var box = document.getElementById("walkinQrBox");
+    if (box && walkinLinkState.url) box.appendChild(makeQrCanvas(walkinLinkState.url, 520, "L"));
+  }
+  function printWalkinSign() {
+    if (!walkinLinkState.url) return;
+    var box = document.getElementById("printSheet");
+    box.classList.remove("is-fold", "is-duplex", "no-cut");
+    box.innerHTML = '<div class="print-page walkin-sign"><div class="ws-event">Brisbane YSA Convention</div><div class="ws-title">Walk-in sign-up</div>' +
+      '<img class="ws-qr" alt="" src="' + makeQrCanvas(walkinLinkState.url, 1200, "L").toDataURL("image/png") + '">' +
+      '<ol class="ws-steps"><li>Get a blank card from the desk.</li><li>Scan this QR code with your phone camera.</li><li>Scan your card on the page, then fill in your details.</li><li>Take the card back to the desk to get it activated.</li></ol></div>';
+    var img = box.querySelector("img");
+    var go = function () { document.body.classList.add("printing"); window.print(); };
+    if (img.complete) go(); else img.onload = go;
   }
 
   // ---------- Other > Walk-ins: printed / signed up / blank left ----------
@@ -7791,6 +7862,8 @@
                 }).join("") + '</div>'
               : '')
           : '<div class="empty-note">No dietary requirements on file.</div>';
+      } else if (view.otherPage === "walkins" && view.walkinsTab === "qr") {
+        body = walkinStatsHtml() + walkinsTabsHtml() + walkinQrHtml();
       } else if (view.otherPage === "walkins" && view.walkinsTab === "print") {
         body = walkinStatsHtml() + walkinsTabsHtml() +
           (view.walkinToast ? '<div class="toast">' + esc(view.walkinToast) + '</div>' : '') +
@@ -7870,6 +7943,7 @@
         if (f) f.addEventListener("input", updateWalkinRange);
       });
       if (view.otherPage === "walkins") {
+        bindWalkinQr();
         renderWalkinCardPreview();
         requestAnimationFrame(function () {
           if (view.otherPage === "walkins" && document.getElementById("walkinCardPreview")) renderWalkinCardPreview();
@@ -8468,8 +8542,16 @@
             '<span class="walkin-code-label">Blank card</span>' +
             '<span class="walkin-code-id mono">' + esc(wk.id) + '</span>' +
           '</div>' +
+          (wk.self ? '<div class="reg-banner is-done" role="status"><strong>They filled this in themselves</strong><span>Sent ' + esc(wk.self.at) + '. Check it, take their photo, then activate the card and give them a lanyard.</span></div>'
+            : wk.looking ? '<div class="walkin-note">Checking if they filled in their details&hellip;</div>' : '') +
           '<label class="walkin-field">Full name (as they wrote it on the card)' +
             '<input class="text-input" id="walkinName" type="text" autocomplete="off" autocapitalize="words" maxlength="80" value="' + esc(wk.name) + '">' +
+          '</label>' +
+          '<label class="walkin-field">Phone number' +
+            '<input class="text-input" id="walkinPhone" type="tel" inputmode="tel" autocomplete="off" maxlength="40" value="' + esc(wk.phone) + '">' +
+          '</label>' +
+          '<label class="walkin-field">Email address' +
+            '<input class="text-input" id="walkinEmail" type="email" inputmode="email" autocomplete="off" autocapitalize="off" maxlength="120" value="' + esc(wk.email) + '">' +
           '</label>' +
           '<label class="walkin-field">Ward or stake <span style="color:var(--muted);font-weight:400">(optional)</span>' +
             '<input class="text-input" id="walkinWard" type="text" autocomplete="off" autocapitalize="words" maxlength="80" value="' + esc(wk.ward) + '">' +
@@ -8484,7 +8566,7 @@
           '</div>' +
           (wk.error ? '<div class="field-error">' + esc(wk.error) + '</div>' : '') +
           '<button class="btn btn-primary btn-block btn-lg" data-action="saveWalkin" type="button"' + (wk.saving || wk.photoBusy ? ' disabled' : '') + '>' +
-            (wk.saving ? 'Saving&hellip;' : 'Sign them up') +
+            (wk.saving ? 'Saving&hellip;' : wk.self ? 'Activate card' : 'Sign them up') +
           '</button>' +
           '<div class="walkin-note">After this, scanning ' + esc(wk.id) + ' brings up their name and photo like any other lanyard.</div>' +
         '</div>';
@@ -8493,6 +8575,10 @@
       var wWard = document.getElementById("walkinWard");
       var wPhoto = document.getElementById("walkinPhotoInput");
       if (wName) wName.addEventListener("input", function () { wk.name = wName.value; });
+      ["phone", "email"].forEach(function (k) {
+        var f = document.getElementById(k === "phone" ? "walkinPhone" : "walkinEmail");
+        if (f) f.addEventListener("input", function () { wk[k] = f.value; });
+      });
       if (wWard) wWard.addEventListener("input", function () { wk.ward = wWard.value; });
       if (wPhoto) wPhoto.addEventListener("change", function () { if (wPhoto.files && wPhoto.files[0]) loadWalkinPhoto(wPhoto.files[0]); });
       return;
@@ -8715,7 +8801,7 @@
           '<div class="modal-sub" style="font-size:14px;color:var(--ink);text-align:left">' +
             '<strong>' + nWalk + '</strong> walk-in card' + (nWalk === 1 ? ' has' : 's have') + ' been scanned in. This removes ' +
             (nWalk === 1 ? 'that person' : 'those people') + (BACKEND_URL ? ' from this phone and the Sheet' : ' from this phone') +
-            '. Their photos are moved to Trash. ' + kept + ' The physical YSA-A cards can be scanned again. This can\u2019t be undone.' +
+            '. Their photos are moved to Trash, and anything walk-ins typed in on their own phones is cleared. ' + kept + ' The physical YSA-A cards can be scanned again. This can\u2019t be undone.' +
           '</div>' +
           '<label class="modal-sub" for="resetWalkinInput" style="color:var(--ink)">Type <strong>RESET</strong> to confirm</label>' +
           '<input class="text-input" id="resetWalkinInput" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" style="font-size:16px;text-align:center" value="' + esc(c.typed || '') + '">' +
@@ -8962,6 +9048,14 @@
       else if (action === "askResetCheckins") { view.resetNote = ""; view.confirm = { kind: "resetCheckins" }; render(); }
       else if (action === "askResetWalkins") { view.confirm = { kind: "resetWalkins", typed: "" }; render(); }
       else if (action === "printBlankCards") printBlankCards();
+      else if (action === "printWalkinSign") printWalkinSign();
+      else if (action === "walkinLinkRetry") { walkinLinkState = {}; render(); }
+      else if (action === "copyWalkinLink") {
+        var wl = document.getElementById("walkinLinkField"), told = function (ok) { t.textContent = ok ? "Copied" : "Copy it by hand"; };
+        wl.focus(); wl.select();
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(wl.value).then(function () { told(true); }, function () { told(false); });
+        else told(document.execCommand("copy"));
+      }
       else if (action === "walkinsTab") { view.walkinsTab = t.getAttribute("data-tab"); view.walkinToast = ""; render(); }
       else if (action === "openSetupCamera") openCamera("setup");
       else if (action === "saveStaffName") saveStaffName();

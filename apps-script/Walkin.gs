@@ -21,6 +21,8 @@ function registerWalkin_(body) {
   var id = String(body.id || '').trim().toUpperCase();
   var name = String(body.name || '').replace(/\s+/g, ' ').trim();
   var ward = String(body.ward || '').replace(/\s+/g, ' ').trim();
+  var phone = body.phone ? (guardPhone_(body.phone) || guardText_(String(body.phone), 40, false) || '') : '';   // Register.gs
+  var email = body.email ? (guardText_(String(body.email), 120, false) || '') : '';
   if (!WALKIN_ID_RE.test(id)) return { ok: false, error: 'Not a walk-in card code: ' + id };
   if (!name) return { ok: false, error: 'Name is required' };
 
@@ -33,7 +35,7 @@ function registerWalkin_(body) {
   if (existingRow !== -1) {
     var existing = rowToRegistrant_(sh.getRange(existingRow, 1, 1, sh.getLastColumn()).getValues()[0], map0);
     var sameName = String(existing.name).replace(/\s+/g, ' ').trim().toLowerCase() === name.toLowerCase();
-    if (sameName) { existing.walkin = true; return { ok: true, registrant: existing }; }
+    if (sameName) { walkinActivated_(id, body.by); existing.walkin = true; return { ok: true, registrant: existing }; }
     return { ok: false, error: 'taken', name: String(existing.name).trim() };
   }
 
@@ -60,6 +62,7 @@ function registerWalkin_(body) {
   set('First Name', first);
   set('Last Name', last);
   set('Ward', ward);
+  set('Email', email);
   set('Dietary Restrictions', 'No');
   set('Airport Pickup Needed', 'No');
   set('QR Printed', 'Yes');
@@ -74,6 +77,8 @@ function registerWalkin_(body) {
   var newRow = sh.getLastRow();
   // appendRow can still coerce a stamp that looks like a date; rewrite it as text.
   if (map['Registered At']) writeStamp_(sh, newRow, map['Registered At'], row[map['Registered At'] - 1]);
+  if (phone && map['Phone']) writeStamp_(sh, newRow, map['Phone'], phone);   // as text, so the leading 0 stays
+  walkinActivated_(id, body.by);   // WalkinSelf.gs
   if (map['QR Printed At']) writeStamp_(sh, newRow, map['QR Printed At'], row[map['QR Printed At'] - 1]);
   var registrant = rowToRegistrant_(sh.getRange(newRow, 1, 1, lastCol).getValues()[0], map);
   registrant.name = String(registrant.name).trim();
@@ -206,5 +211,6 @@ function resetWalkins_(body) {
       deleted++;
     }
   }
+  clearWalkinSelf_();   // WalkinSelf.gs: details people typed in themselves for these cards
   return { ok: true, deleted: deleted, photosTrashed: photosTrashed };
 }
