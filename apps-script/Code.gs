@@ -503,6 +503,8 @@ function doGet(e) {
     if (action === 'regLink') return jsonOut_(regLink_(e.parameter));           // Register.gs
     if (action === 'regWatch') return jsonOut_(regWatch_(e.parameter));         // Register.gs
     if (action === 'walkinLink') return jsonOut_(walkinLink_(e.parameter));     // WalkinSelf.gs
+    if (action === 'walkinWaiting') return jsonOut_(walkinWaiting_());         // WalkinSelf.gs
+    if (action === 'walkinPhoto') return jsonOut_(walkinPhoto_(e.parameter));  // WalkinSelf.gs
     if (action === 'walkinPending') return jsonOut_(walkinPending_(e.parameter));   // WalkinSelf.gs
     return jsonOut_({ ok: false, error: 'Unknown action: ' + action });
   } catch (err) {
@@ -933,6 +935,7 @@ function handlePost_(body) {
     var addedP = withSheetLock_(function () { return addPerson_(body); });   // Signup.gs
     return commitWrite_(body, addedP);
   }
+  if (action === 'walkinClear') return withSheetLock_(function () { return walkinClear_(body); });   // WalkinSelf.gs
   if (action === 'registerWalkin') {
     var walked = withSheetLock_(function () {
       ensureColumns_();
@@ -1023,6 +1026,10 @@ function photoDataUri_(regId, full) {
   var i = locateQrRow_(sh, map, regId);
   if (i === -1) return { ok: false, error: 'Unknown ID: ' + regId };
   var raw = photoRaw_(sh.getRange(i, 1, 1, sh.getLastColumn()).getValues()[0], map);
+  return drivePhotoUri_(raw, full);
+}
+
+function drivePhotoUri_(raw, full) {
   if (!raw) return { ok: false, error: 'No photo' };
   try {
     var id = driveIdFrom_(raw);
