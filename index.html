@@ -2490,7 +2490,8 @@
   }
   // The check-in list shows the shirt row to everyone, but only what applies has to be ticked:
   // no fob for off-site people, no shirt for people who didn't order one.
-  function checkinRowsFor(r) { return CHECKIN_TASKS.filter(function (t) { return !t.onsiteOnly || isOnsite(r); }); }
+  // Walk-ins have no list at all: activating their card checks them in.
+  function checkinRowsFor(r) { return r.walkin || isWalkinCode(r.id) ? [] : CHECKIN_TASKS.filter(function (t) { return !t.onsiteOnly || isOnsite(r); }); }
   function checkinTasksFor(r) { return checkinRowsFor(r).filter(function (t) { return t.key !== "shirt" || hasShirtOrder(r); }); }
   function checkinAllDone(r) { return checkinTasksFor(r).every(function (t) { return !!r[t.field]; }); }
   function isOnsite(r) {
@@ -2539,7 +2540,7 @@
   function walkinToRegistrant(w) {
     return {
       id: w.id, name: w.name, ward: w.ward || "Walk-in", stake: w.stake || "", dietary: null,
-      checkedIn: false, checkedInAt: null,
+      checkedIn: true, checkedInAt: w.at || null, checkedInBy: staffName || null,
       qrPrinted: true, qrPrintedAt: "Blank card",
       lost: false, lostAt: null, needsPickup: false, pickupTime: null,
       details: [["QR ID", w.id], ["Name", w.name], ["Ward", w.ward || ""], ["Phone", w.phone || ""], ["Email", w.email || ""], ["Walk-in", "Yes"], ["Registered At", w.at || ""]],
@@ -3967,7 +3968,7 @@
   // "Still to do": people missing a check-in item or a lanyard prep step. The lanyard ones skip
   // walk-ins (blank card on the day) and the fob only counts for on-site people (they have a room).
   var FILTER_TODO = [
-    ["noPack", "No pack", function (r) { return !r.packGiven; }],
+    ["noPack", "No pack", function (r) { return !r.packGiven && !r.walkin; }],
     ["noFobGiven", "Fob not received", function (r) { return isOnsite(r) && !r.fobGiven; }],
     ["noShirt", "Shirt not received", function (r) { return hasShirtOrder(r) && !r.shirtGiven; }],
     ["noQr", "QR not attached", function (r) { return needsLanyardPrep(r) && !r.qrInserted; }],
@@ -8529,8 +8530,9 @@
             '<button class="pickup-check' + (done ? ' is-checked' : '') + '" data-action="askTask" data-id="' + r.id + '" data-task="' + t.key + '" type="button"' + (unreg && !done ? ' disabled' : '') + ' role="checkbox" aria-checked="' + (done ? 'true' : 'false') + '" aria-label="' + esc(t.label) + ' for ' + esc(r.name) + '">&#10003;</button>' +
           '</div>';
         }).join("");
-        body =
-          '<div class="task-list">' +
+        body = !checkinRowsFor(r).length
+          ? (r.checkedIn ? '' : '<button class="btn btn-primary btn-block btn-lg" data-action="checkin" data-id="' + esc(r.id) + '" type="button">Check in</button>') + personFollowUpHtml(r)
+          : '<div class="task-list">' +
             '<div class="task-head"><span>Check-in list</span><span class="mono">' + doneCount + ' / ' + needTasks.length + '</span></div>' +
             taskRows +
             '<div class="task-meta" style="text-align:center">' +

@@ -70,7 +70,8 @@ function registerWalkin_(body) {
   set('Airport Pickup Needed', 'No');
   set('QR Printed', 'Yes');
   set('QR Printed At', 'Blank card');
-  set('Checked In', 'No');
+  set('Checked In', 'Yes');   // walk-ins have no check-in list: activating the card checks them in
+  set('Checked In By', String(body.by || '').slice(0, 60));
   set('Lost', 'No');
   set('Photo URL', photoUrl);
   set('Walk-in', 'Yes');
@@ -81,6 +82,7 @@ function registerWalkin_(body) {
   // appendRow can still coerce a stamp that looks like a date; rewrite it as text.
   if (map['Registered At']) writeStamp_(sh, newRow, map['Registered At'], row[map['Registered At'] - 1]);
   if (phone && map['Phone']) writeStamp_(sh, newRow, map['Phone'], phone);   // as text, so the leading 0 stays
+  if (map['Checked In At']) writeStamp_(sh, newRow, map['Checked In At'], stamp);
   walkinActivated_(id, body.by);   // WalkinSelf.gs
   if (map['QR Printed At']) writeStamp_(sh, newRow, map['QR Printed At'], row[map['QR Printed At'] - 1]);
   var registrant = rowToRegistrant_(sh.getRange(newRow, 1, 1, lastCol).getValues()[0], map);
