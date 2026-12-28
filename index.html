@@ -1537,6 +1537,14 @@
   .print-preview-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 12.5px; color: var(--muted); }
   .print-preview-head strong { color: var(--ink); font-size: 13.5px; }
   .print-preview-frame { position: relative; overflow: hidden; border-radius: 4px; box-shadow: 0 2px 14px rgba(0,0,0,0.18); background: #fff; }
+  .print-preview-frame.is-all, .sticker-preview.is-all { overflow-y: auto; overscroll-behavior: contain; background: var(--surface-2); max-height: 78vh; }
+  .print-preview-sizer { position: relative; }
+  .print-preview-frame.is-all .print-page { margin-bottom: 6mm; box-shadow: 0 1mm 4mm rgba(0,0,0,0.18); }
+  .preview-toggle { max-width: 320px; }
+  .sticker-preview.is-all { padding: 10px; }
+  .sticker-preview.is-all svg { background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,0.18); }
+  .sticker-sheet-label { font-size: 12px; color: var(--muted); margin: 14px 0 5px; }
+  .sticker-sheet-label:first-child { margin-top: 0; }
   .print-preview-holder { position: absolute; top: 0; left: 0; transform-origin: 0 0; width: 210mm; }
   .print-preview-holder .print-page, .print-preview-holder .fold-page { background: #fff; }
   @media (min-width: 980px) {
@@ -4438,7 +4446,7 @@
       if (r) body += stickerSvg(r, x, y);
     });
     if (outlines) for (var i = 0; i < STICKER.perPage; i++) {
-      lines += '<rect x="' + (STICKER.left + (i % STICKER.cols) * STICKER.px).toFixed(2) + '" y="' + (STICKER.top + Math.floor(i / STICKER.cols) * STICKER.py).toFixed(2) + '" width="' + STICKER.w.toFixed(2) + '" height="' + STICKER.h.toFixed(2) + '" rx="4" fill="none" stroke="#bbb" stroke-width="0.4"/>';
+      lines += '<rect x="' + (STICKER.left + (i % STICKER.cols) * STICKER.px).toFixed(2) + '" y="' + (STICKER.top + Math.floor(i / STICKER.cols) * STICKER.py).toFixed(2) + '" width="' + STICKER.w.toFixed(2) + '" height="' + STICKER.h.toFixed(2) + '" rx="4" fill="none" stroke="' + (outlines === "#000" ? "#000" : "#bbb") + '" stroke-width="0.4"/>';
     }
     return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + (210 * PT).toFixed(3) + ' ' + (297 * PT).toFixed(3) + '" font-family="\'Sticker Sans\', Arial, sans-serif" font-weight="700" fill="#000">' +
       '<g transform="translate(' + (stickerPrefs.dx * PT).toFixed(3) + ' ' + (stickerPrefs.dy * PT).toFixed(3) + ')">' + lines + body + '</g></svg>';
@@ -4486,6 +4494,8 @@
           '<div class="preset-grid">' + numBox("start", "Start at sticker (1&ndash;65)", 'min="1" max="65" step="1" inputmode="numeric"', view.stickerStart) +
             numBox("dx", "Move right (mm)", 'min="-5" max="5" step="0.5"', stickerPrefs.dx) + numBox("dy", "Move down (mm)", 'min="-5" max="5" step="0.5"', stickerPrefs.dy) + '</div>' +
           '<label class="preset-toggle"><input type="checkbox" data-sticker-outline="1"' + (view.stickerOutline ? ' checked' : '') + '>Show sticker outlines (for a plain paper test)</label>' +
+          '<button class="btn btn-block" data-action="stickerMarginTest" type="button">Print margin test (outlines only)</button>' +
+          '<div class="screen-sub" style="margin:0">Prints one page with just the 65 sticker outlines. Use plain paper, hold it against a sticker sheet up to the light, then fix any gap with Move right and Move down.</div>' +
         '</div>' +
         '<button class="btn btn-primary btn-block btn-lg" data-action="printStickers" type="button"' + (picked.length ? '' : ' disabled') + '>Print ' + fmtNum(picked.length) + (picked.length === 1 ? ' sticker' : ' stickers') + ' &middot; ' + pages.length + (pages.length === 1 ? ' sheet' : ' sheets') + '</button>' +
         (view.stickerLast ? '<div class="card" style="display:flex;flex-direction:column;gap:10px"><strong>Did the stickers print properly?</strong>' +
@@ -4501,9 +4511,12 @@
           return '<label class="print-row"><input type="checkbox" data-sticker-id="' + esc(r.id) + '"' + (view.stickerOff[r.id] ? '' : ' checked') + '><span class="print-row-text"><span class="print-row-name">' + esc(holderName(r)) + '</span><span class="print-row-ward">' + esc([r.college, r.block].filter(Boolean).join(" \u00b7 ")) + '</span></span>' + (r.fobPrinted ? '<span class="pill pill-success pill-sm">Printed</span>' : '') + '<span class="mono">' + esc(r.room) + '</span></label>';
         }).join("") : '<div class="empty-note">No one matches.</div>') + '</div>' +
       '</div>' +
-      '<div class="print-preview-col sticker-preview-col" aria-label="Sticker preview"><div class="print-preview-head"><strong>Preview</strong><span>' + (pages.length ? 'Sheet 1 of ' + pages.length : 'Nobody ticked') + '</span></div>' +
-        '<div class="sticker-preview" id="stickerPreview">' + stickerPageSvg(pages[0] || [], true) + '</div></div>' +
+      '<div class="print-preview-col sticker-preview-col" aria-label="Sticker preview">' + previewToggleHtml() + '<div class="print-preview-head"><strong>Preview</strong><span>' + (pages.length ? (previewIsAll() ? pages.length + (pages.length === 1 ? ' sheet' : ' sheets') : 'Sheet 1 of ' + pages.length) : 'Nobody ticked') + '</span></div>' +
+        '<div class="sticker-preview' + (previewIsAll() ? ' is-all' : '') + '" id="stickerPreview">' + (previewIsAll() && pages.length
+          ? pages.map(function (pg, i) { return '<div class="sticker-sheet-label">Sheet ' + (i + 1) + ' of ' + pages.length + '</div>' + stickerPageSvg(pg, true); }).join("")
+          : stickerPageSvg(pages[0] || [], true)) + '</div></div>' +
       '</div>';
+    if (previewIsAll()) keepPreviewScroll(document.getElementById("stickerPreview"));
     var s = document.getElementById("stickerSearch");
     s.addEventListener("input", function () { view.stickerSearch = s.value; renderKeepingScroll(); var n = document.getElementById("stickerSearch"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); });
   }
@@ -4521,6 +4534,14 @@
       view.stickerNote = "Couldn’t mark them printed — " + friendlyErr(res && res.error);
       if (view.printPage === "stickers") renderKeepingScroll();
     }).catch(function () { /* the queue retries this */ });
+  }
+  // One sheet of thin outlines and nothing else, in the exact spots the stickers print (nudges included).
+  function printMarginTest() {
+    var box = document.getElementById("printSheet");
+    box.classList.remove("is-fold", "is-duplex", "no-cut");
+    box.innerHTML = '<div class="print-page sticker-page">' + stickerPageSvg([], "#000") + '</div>';
+    document.body.classList.add("printing");
+    window.print();
   }
   function printStickers() {
     stickerFont().then(function () {
@@ -4602,7 +4623,7 @@
           return '<div class="quick-row">' + text(r) + btn(r, 1, 'Print again') + btn(r, 0, 'Remove') + '</div>';
         }).join("") : '') +
       '</div>' +
-      '<div class="print-preview-col" aria-label="Print preview"><div class="print-preview-head"><strong>Preview</strong><span id="printPreviewInfo"></span></div><div class="print-preview-frame" id="printPreview"></div></div>' +
+      '<div class="print-preview-col" aria-label="Print preview">' + previewToggleHtml() + '<div class="print-preview-head"><strong>Preview</strong><span id="printPreviewInfo"></span></div><div class="print-preview-frame" id="printPreview"></div></div>' +
       '</div>';
     if (isWide()) renderPrintPreview();
   }
@@ -6899,13 +6920,40 @@
       container.appendChild(buildDuplexPage(group, st, true, sheetNo));
     }
   }
+  // ---------- preview: one page or the whole document ----------
+  // Each Print tab (lanyards, quick print, stickers) remembers its own choice on this device.
+  var previewAll = {};
+  try { previewAll = JSON.parse(localStorage.getItem("qrPreviewAll") || "{}") || {}; } catch (e) { previewAll = {}; }
+  var previewScroll = {};
+  function previewTab() { return view.printPage || "lanyards"; }
+  function previewIsAll() { return !!previewAll[previewTab()]; }
+  function setPreviewAll(on) {
+    if (previewIsAll() === on) return;
+    previewAll[previewTab()] = on;
+    previewScroll[previewTab()] = 0;
+    try { localStorage.setItem("qrPreviewAll", JSON.stringify(previewAll)); } catch (e) { /* this visit only */ }
+    renderKeepingScroll();
+  }
+  function previewToggleHtml() {
+    var all = previewIsAll();
+    var btn = function (on, label) { return '<button class="tab-btn' + (all === on ? ' active' : '') + '" data-action="previewAll" data-on="' + (on ? 1 : 0) + '" type="button" aria-pressed="' + (all === on) + '">' + label + '</button>'; };
+    return '<div class="tabs preview-toggle" role="group" aria-label="Preview size">' + btn(false, "One page") + btn(true, "Whole document") + '</div>';
+  }
+  // The page gets redrawn a lot (every tick), so put the preview back where it was scrolled to.
+  function keepPreviewScroll(box) {
+    var tab = previewTab();
+    box.scrollTop = previewScroll[tab] || 0;
+    box.addEventListener("scroll", function () { if (box.isConnected) previewScroll[tab] = box.scrollTop; });
+  }
+
   function tagDuplexPreview(holder, st) {
     var pages = holder.querySelectorAll(".print-page");
     var captions = duplexCaptions(st);
     for (var i = pages.length - 1; i >= 0; i--) {
       var lab = document.createElement("div");
       lab.className = "duplex-preview-label";
-      lab.textContent = captions[i] || (i % 2 ? "Back" : "Front");
+      var one = isOneSidedSt(st), cap = (one ? captions[0] : captions[i % 2]) || (i % 2 ? "Back" : "Front");
+      lab.textContent = pages.length > (one ? 1 : 2) ? "Page " + (i + 1) + " of " + pages.length + " \u00b7 " + cap : cap;
       pages[i].parentNode.insertBefore(lab, pages[i]);
     }
   }
@@ -7024,25 +7072,44 @@
     if (!frame) return;
     var st = curPrint().st, g = gridFor(st);
     var perSheet = st.duplex ? peoplePerSheet(st) : g.perPage;
+    var all = previewIsAll();
     var pick = previewPeople(perSheet);
-    var ids = pick.ids.slice(0, perSheet);
+    if (pick.sample) all = false;   // nobody ticked: just the example page
+    var ids = all ? pick.ids : pick.ids.slice(0, perSheet);
     if (st.duplex && !pick.sample) {
-      ids = duplexJob(Array.from(view.selected)).ids.slice(0, perSheet);
+      ids = duplexJob(Array.from(view.selected)).ids;
+      if (!all) ids = ids.slice(0, perSheet);
       if (!ids.length) {
         pick = previewPeople(4);
         ids = pick.ids.slice(0, 4);
       }
     }
-    var holder = document.createElement("div");
-    holder.className = "print-preview-holder";
-    renderPrintCards(ids, st, holder);
-    if (st.duplex) tagDuplexPreview(holder, st);
+    // A whole document can be 100+ pages, so only draw it again when something on it changed.
+    var key = all ? JSON.stringify([st, ids.map(function (id) {
+      var r = byId(state.registrants, id) || {};
+      return [r, !!printPhotoCache[photoCacheKey(r)]];
+    })]) : "";
+    var kept = renderPrintPreview.kept, holder;
+    if (all && kept && kept.key === key) holder = kept.holder;
+    else {
+      holder = document.createElement("div");
+      holder.className = "print-preview-holder";
+      renderPrintCards(ids, st, holder);
+      if (st.duplex) tagDuplexPreview(holder, st);
+      renderPrintPreview.kept = all ? { key: key, holder: holder } : null;
+    }
     frame.innerHTML = "";
-    frame.appendChild(holder);
+    frame.classList.toggle("is-all", all);
+    var sizer = document.createElement("div");
+    sizer.className = "print-preview-sizer";
+    sizer.appendChild(holder);
+    frame.appendChild(sizer);
+    if (all) sizer.style.height = "3000px";   // show the scrollbar first, so the width measured below allows for it
     var scale = frame.clientWidth / (210 * MM_PX);
     if (!isFinite(scale) || scale <= 0) scale = 0.45;
     holder.style.transform = "scale(" + scale + ")";
-    frame.style.height = Math.max(1, Math.round(holder.offsetHeight * scale)) + "px";
+    sizer.style.height = Math.max(1, Math.round(holder.offsetHeight * scale)) + "px";
+    if (all) keepPreviewScroll(frame);
     var head = document.getElementById("printPreviewInfo");
     if (head) {
       if (st.duplex) {
@@ -7055,7 +7122,7 @@
         var pages = pick.total ? Math.ceil(pick.total / g.perPage) : 0;
         head.textContent = pick.sample
           ? "Example page with the first " + Math.min(g.perPage, pick.ids.length) + " people. Tick people to preview them."
-          : "Page 1 of " + pages + " · " + pick.total + " selected";
+          : (all ? pages + (pages === 1 ? " page" : " pages") : "Page 1 of " + pages) + " · " + pick.total + " selected";
       }
     }
     if (st.duplex) scheduleDuplexPreviewPhotos(ids, st);
@@ -7990,7 +8057,7 @@
         '</div>' +
         '</div>' +
         // Laptop only (hidden on phones by CSS): one A4 page exactly as it will print, redrawn as you change the layout.
-        '<div class="print-preview-col" aria-label="Print preview">' +
+        '<div class="print-preview-col" aria-label="Print preview">' + previewToggleHtml() +
           '<div class="print-preview-head"><strong>Preview</strong><span id="printPreviewInfo"></span></div>' +
           '<div class="print-preview-frame" id="printPreview"></div>' +
         '</div>' +
@@ -8822,6 +8889,8 @@
       else if (action === "stickersNotPrinted") { view.stickerLast = null; renderKeepingScroll(); }
       else if (action === "stickersOn") stickersTick(true);
       else if (action === "stickersOff") stickersTick(false);
+      else if (action === "previewAll") setPreviewAll(t.getAttribute("data-on") === "1");
+      else if (action === "stickerMarginTest") printMarginTest();
       else if (action === "printStickers") printStickers();
       else if (action === "openSignup") openSignup();
       else if (action === "cancelSignup") { view.signup = null; view.screen = "tab"; render(); }
