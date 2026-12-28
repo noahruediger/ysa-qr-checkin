@@ -484,6 +484,7 @@
     display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: var(--radius-m);
     border: 1.5px solid var(--critical); background: var(--warning-tint); color: var(--critical); font-size: 13.5px;
   }
+  .pickup-check:disabled { opacity: 0.4; cursor: not-allowed; }
   .reg-banner strong { font-size: 16.5px; line-height: 1.25; }
   .reg-banner span { color: var(--ink-soft); }
   .reg-banner.is-done { background: var(--success-tint); color: var(--success); border-color: var(--success); }
@@ -4702,6 +4703,7 @@
         view.signup = null;
         scan(r.id);
         if (mode === "here" && needsSelfReg(byId(state.registrants, r.id))) { view.regHere = newRegHere(r.id); render(); }
+        else if (needsSelfReg(byId(state.registrants, r.id))) { view.regQr = true; render(); }
         return;
       }
       if (res && res.error === "exists") d.dupe = { id: res.id, row: res.row, name: res.name, mode: mode };
@@ -5090,7 +5092,7 @@
     view.regDoneId = null;
     view.screen = "scanned";
     view.registrantId = registrantId;
-    view.regHere = null; view.photoNote = null;
+    view.regHere = null; view.regQr = false; view.photoNote = null;
     var who = byId(state.registrants, registrantId);
     view.regWatchId = needsSelfReg(who) ? registrantId : null;
     view.scanWarn = fromScanner && who && who.checkedIn && !needsSelfReg(who) ? registrantId : null;
@@ -5192,8 +5194,9 @@
     }
   }
 
-  function renderSelfReg(el, caption, r) {
-    caption.textContent = "They have a ticket but never filled in the form. They register on their own phone.";
+  // Sits at the top of the normal person page until their form is done.
+  function selfRegHtml(r) {
+    var here = view.regHere && view.regHere.id === r.id;
     loadRegLink(r.id);
     startRegPoll(r.id);
     var link = regLinkState[r.id] || {};
@@ -5217,26 +5220,19 @@
     } else {
       qr = '<div class="card reg-qr-card"><div class="reg-wait">Making their registration link&hellip;</div></div>';
     }
-    el.innerHTML =
-      '<button class="back-link" data-action="backFromScanned" type="button">&larr; Back</button>' +
-      '<div class="reg-banner is-missing" role="alert">' +
+    return '<div class="reg-banner is-missing" role="alert">' +
         '<strong>Never registered: missing info</strong>' +
-        '<span>' + esc(r.name) + ' (' + esc(r.id) + ') hasn’t filled in the form. Don’t check them in until this turns green.</span>' +
+        '<span>' + esc(r.name) + ' hasn’t filled in the form. Don’t check them in until this turns green.</span>' +
       '</div>' +
-      '<div class="card">' +
-        '<div class="id-row">' +
-          '<div class="id-row-main">' + avatarHtml(r, true) +
-            '<div style="min-width:0"><div class="id-name">' + esc(r.name) + '</div>' +
-            '<div class="id-meta">' + esc(r.ward || "—") + (r.stake ? " &middot; " + esc(r.stake) : "") + '</div></div>' +
-          '</div>' +
-          '<span class="pill pill-critical"><span class="pill-dot"></span>Form not done</span>' +
-        '</div>' +
-        '<div class="id-code mono">Scanned ID ' + esc(r.id) + '</div>' +
-      '</div>' +
-      (view.regHere && view.regHere.id === r.id ? regHereHtml() :
-        '<button class="btn btn-primary btn-block btn-lg" data-action="regHere" type="button">Fill it in here instead</button>' + qr);
+      (here ? regHereHtml() :
+        '<div class="person-actions">' +
+          '<button class="btn btn-primary" data-action="regHere" type="button">Fill it in here</button>' +
+          '<button class="btn" data-action="regQr" type="button" aria-expanded="' + !!view.regQr + '">' + (view.regQr ? 'Hide their QR' : 'Show QR for their phone') + '</button>' +
+        '</div>' + (view.regQr ? qr : ''));
+  }
+  function bindSelfReg(r) {
     bindDraft("regHere");
-    var box = document.getElementById("regQrBox");
+    var link = regLinkState[r.id] || {}, box = document.getElementById("regQrBox");
     if (box && link.url) box.appendChild(makeQrCanvas(link.url, 320, "L"));
   }
 
@@ -5354,6 +5350,7 @@
     var r = byId(state.registrants, id);
     var t = findTask(key);
     if (!r || !t) return;
+    if (needsSelfReg(r) && isCheckinTask(key) && !r[t.field]) return;   // no check-in until the form is done
     view.confirm = { kind: "task", id: id, task: key, next: !r[t.field] };
     render();
   }
@@ -8276,11 +8273,14 @@
       caption.textContent = "The volunteer sees the same result no matter whose phone scanned it — it's read live off the shared Sheet.";
       var r = byId(state.registrants, view.registrantId);
       if (!r) { view.screen = "tab"; return renderScreen(); }
-      if (needsSelfReg(r)) { view.regWatchId = r.id; renderSelfReg(el, caption, r); return; }
+      var unreg = needsSelfReg(r);
+      if (unreg) view.regWatchId = r.id;
       // A list refresh can land the saved form before the QR poll does. Keep the green state.
-      if (view.regWatchId === r.id) { view.regDoneId = r.id; stopRegPoll(); }
+      else if (view.regWatchId === r.id) { view.regDoneId = r.id; stopRegPoll(); }
 
-      var checkinPill = r.checkedIn
+      var checkinPill = unreg && !r.checkedIn
+        ? '<span class="pill pill-critical"><span class="pill-dot"></span>Form not done</span>'
+        : r.checkedIn
         ? '<span class="pill pill-success"><span class="pill-dot"></span>Checked in ' + esc(r.checkedInAt) + '</span>'
         : '<span class="pill pill-neutral"><span class="pill-dot"></span>Not checked in</span>';
 
@@ -8367,7 +8367,7 @@
           else meta.push(done ? "Done" + (r[t.atField] ? " " + esc(r[t.atField]) : "") + (r[t.field + "By"] ? " by " + esc(r[t.field + "By"]) : "") : "Not yet");
           return '<div class="task-row' + (done ? ' is-done' : '') + '">' +
             '<div class="task-text"><span class="task-name">' + esc(t.label) + '</span>' + (note ? '<span class="task-note">' + esc(note) + '</span>' : '') + '<span class="task-meta">' + meta.join(" &middot; ") + '</span></div>' +
-            '<button class="pickup-check' + (done ? ' is-checked' : '') + '" data-action="askTask" data-id="' + r.id + '" data-task="' + t.key + '" type="button" role="checkbox" aria-checked="' + (done ? 'true' : 'false') + '" aria-label="' + esc(t.label) + ' for ' + esc(r.name) + '">&#10003;</button>' +
+            '<button class="pickup-check' + (done ? ' is-checked' : '') + '" data-action="askTask" data-id="' + r.id + '" data-task="' + t.key + '" type="button"' + (unreg && !done ? ' disabled' : '') + ' role="checkbox" aria-checked="' + (done ? 'true' : 'false') + '" aria-label="' + esc(t.label) + ' for ' + esc(r.name) + '">&#10003;</button>' +
           '</div>';
         }).join("");
         body =
@@ -8375,7 +8375,7 @@
             '<div class="task-head"><span>Check-in list</span><span class="mono">' + doneCount + ' / ' + needTasks.length + '</span></div>' +
             taskRows +
             '<div class="task-meta" style="text-align:center">' +
-              (r.checkedIn ? '&#10003; Checked in ' + esc(r.checkedInAt || '') + (r.checkedInBy ? ' by ' + esc(r.checkedInBy) : '') : 'They\'re checked in once everything above is ticked') +
+              (r.checkedIn ? '&#10003; Checked in ' + esc(r.checkedInAt || '') + (r.checkedInBy ? ' by ' + esc(r.checkedInBy) : '') : unreg ? 'Locked until they finish registering' : 'They\'re checked in once everything above is ticked') +
             '</div>' +
           '</div>' +
           lanyardPrepHtml(r) +
@@ -8405,13 +8405,14 @@
         '<div class="person-layout">' +
           '<div class="person-col person-col-a">' +
             '<button class="back-link" data-action="backFromScanned" type="button">&larr; Back</button>' +
-            alreadyWarn + regDone + idCard + personActions + reprintBtns + personFactsHtml(r) + lostSection +
+            alreadyWarn + (unreg ? selfRegHtml(r) : regDone) + idCard + personActions + reprintBtns + personFactsHtml(r) + lostSection +
           '</div>' +
           '<div class="person-col person-col-b">' + tabs + body + qrCard + '</div>' +
         '</div>';
 
       var qrBox = document.getElementById("personQrBox");
       if (qrBox) qrBox.appendChild(makeQrCanvas(r.id, 320));
+      if (unreg) bindSelfReg(r);
       return;
     }
 
@@ -8897,7 +8898,8 @@
       else if (action === "signupPick") { view.signup[t.getAttribute("data-key")] = t.getAttribute("data-value"); view.signup.error = ""; render(); }
       else if (action === "signupGo") saveSignup(t.getAttribute("data-mode"), t.getAttribute("data-row"), t.getAttribute("data-force") === "1");
       else if (action === "regHere") { view.regHere = newRegHere(view.registrantId); render(); }
-      else if (action === "regHereCancel") { view.regHere = null; render(); }
+      else if (action === "regHereCancel") { view.regHere = null; view.regQr = true; render(); }
+      else if (action === "regQr") { view.regQr = !view.regQr; render(); }
       else if (action === "regHerePhoto") takePhoto(function (uri) { if (view.regHere) { view.regHere.photo = uri; render(); } });
       else if (action === "regHereSave") saveRegHere();
       else if (action === "clearFilters") keepPeopleScroll(function () { view.peopleFilters = emptyPeopleFilters(); });
