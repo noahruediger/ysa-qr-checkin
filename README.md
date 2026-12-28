@@ -6,7 +6,8 @@ A phone-first check-in app for the Brisbane YSA Convention (starts 31 Dec 2026, 
 - `sw.js`, `manifest.webmanifest`, `icons/`, `vendor/` — make it installable and let it open with no signal (see **Offline and installing**)
 - `apps-script/Code.gs` — the backend that connects the app to the Google Sheet
 - `register.html` — the page an attendee opens on their own phone when they have a lanyard but never filled in the form
-- `apps-script/Walkin.gs`, `Register.gs`, `Problems.gs`, `Staff.gs`, `Live.gs`, `Log.gs`, `Import.gs`, `Admin.gs` — walk-in sign-ups, on-the-day self-registration, problem reports, the staff access list, live updates and lost alerts, the audit log, importing from the registration form, and one-off admin tools (add them all next to Code.gs)
+- `walkin.html` — the page a walk-in opens on their own phone to fill in their details for a blank card
+- `apps-script/Walkin.gs`, `WalkinSelf.gs`, `Register.gs`, `Problems.gs`, `Staff.gs`, `Live.gs`, `Log.gs`, `Import.gs`, `Admin.gs` — walk-in sign-ups, on-the-day self-registration, problem reports, the staff access list, live updates and lost alerts, the audit log, importing from the registration form, and one-off admin tools (add them all next to Code.gs)
 - `CONVENTION-CHECKUP.md` — the to-do list before the convention
 
 Without a backend connected, the app runs on built-in demo data.
@@ -148,7 +149,9 @@ To check the logic on a computer, without touching the live sheet or the live /e
 
 ## Walk-ins
 
-For people who sign up on the day. In **Other → Walk-ins → Print blank cards**, print blank walk-in cards (codes `YSA-A0001` onward, with an empty name box). Scanning a card that isn't linked to anyone opens a sign-up screen: type their name, take their photo, and the card is linked to them. Walk-ins are added as new rows on the Registrants tab (`Walk-in` = Yes) and their photos are saved to a Drive folder called "YSA Walk-in Photos". **Other → Walk-ins** lists them all, with how many blank cards have been printed, signed up and are still blank. The printed count is shared through an `App Settings` tab (created automatically), so every phone shows the same number.
+For people who sign up on the day. In **Other → Walk-ins → Print blank cards**, print blank walk-in cards (codes `YSA-A0001` onward, with an empty name box). Scanning a card that isn't linked to anyone opens a sign-up screen: type their name, phone and email, take their photo, and the card is linked to them. Walk-ins are added as new rows on the Registrants tab (`Walk-in` = Yes) and their photos are saved to a Drive folder called "YSA Walk-in Photos". **Other → Walk-ins** lists them all, with how many blank cards have been printed, signed up and are still blank. The printed count is shared through an `App Settings` tab (created automatically), so every phone shows the same number.
+
+**Walk-ins filling in their own details:** **Other → Walk-ins → Sign-up QR** shows one QR for everybody (and prints a sign with it). They scan it, `walkin.html` opens on their phone, they scan their blank card and type their name, mobile, email and ward. That is saved to a `Walk-in Sign-ups` tab as *Waiting* and nowhere else: they aren't on Registrants and the card does nothing. When staff scan the card the details are already filled in; take their photo and tap **Activate card**. The page can only add a waiting sign-up. It can't read the list, see anyone's details or activate a card (`WalkinSelf.gs`).
 
 ## On the day
 
