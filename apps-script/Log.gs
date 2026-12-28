@@ -34,10 +34,10 @@ var LOG_LABELS = {
   markTask: 'Check-in list', resetPrinted: 'Reset printing', resetCheckins: 'Reset check-in data', registerWalkin: 'Walk-in signed up',
   resetWalkins: 'Reset scanned walk-ins',
   regSubmit: 'Self-registered', clearReprint: 'Reprint done', trashCard: 'Card trashed',
-  setQuickPrint: 'Quick print list', setPhoto: 'Photo retaken', addPerson: 'Person added at desk', staffRegister: 'Signed up by staff'
+  setQuickPrint: 'Quick print list', markFobPrinted: 'Fob labels printed', setPhoto: 'Photo retaken', addPerson: 'Person added at desk', staffRegister: 'Signed up by staff'
 };
 
-var LOG_PREP_ = { printed: 'QR printed', qr: 'QR attached', fob: 'Fob attached', foblabel: 'Fob labelled' };
+var LOG_PREP_ = { printed: 'QR printed', qr: 'QR attached', fob: 'Fob attached', fobprinted: 'Fob label printed', foblabel: 'Fob labelled' };
 
 function logAction_(body, out) {
   try {
@@ -46,6 +46,7 @@ function logAction_(body, out) {
     var a = body.action;
     if (a === 'setLost' || a === 'toggleLost') detail = r && r.lost ? 'Marked LOST' : 'Marked found';
     else if (a === 'markTask' && LOG_PREP_[body.task]) detail = LOG_PREP_[body.task] + (isTrue_(body.value) ? '' : ' untick');
+    else if (a === 'markFobPrinted') detail = (out.count || 0) + ' label(s)';
     else if (a === 'setQuickPrint') detail = isTrue_(body.value) ? 'Added' : 'Removed';
     else if (a === 'markTask') detail = (body.task === 'pack' ? 'Pack' : body.task === 'shirt' ? 'Shirt' : body.task === 'fobgiven' ? 'Fob' : body.task) + (isTrue_(body.value) ? ' given' : ' untick');
     else if (a === 'markPickedUp') detail = isTrue_(body.value) ? 'Picked up' : 'Pickup undone';

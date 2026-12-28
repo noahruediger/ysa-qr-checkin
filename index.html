@@ -2015,7 +2015,7 @@
   // A request that never returns is cut off by trackedFetch's timeout, and a busy Sheet
   // answers "busy" (script lock), so neither can stall this pump.
   var WRITE_STORE = "qrCheckinWriteQueue";
-  var DURABLE_ACTIONS = { checkin: 1, uncheckin: 1, markTask: 1, markPickedUp: 1, setLost: 1, markPrinted: 1, clearReprint: 1, trashCard: 1, setQuickPrint: 1 };
+  var DURABLE_ACTIONS = { checkin: 1, uncheckin: 1, markTask: 1, markPickedUp: 1, setLost: 1, markPrinted: 1, clearReprint: 1, trashCard: 1, setQuickPrint: 1, markFobPrinted: 1 };
   var durableQueue = [];
   var memQueue = [];
   var writeBusy = false;
@@ -2326,6 +2326,7 @@
       case "clearReprint": what = "Marked lanyard reprint done"; break;
       case "trashCard": what = "Trashed lanyard card"; break;
       case "setQuickPrint": what = p.value ? "Added to the quick print list" : "Took off the quick print list"; break;
+      case "markFobPrinted": what = "Marked " + (p.ids || []).length + " fob labels printed"; who = ""; break;
       case "setPhoto": what = "New photo"; break;
       case "addPerson": what = "New person"; who = ((p.firstName || "") + " " + (p.lastName || "")).trim(); break;
       case "staffRegister": what = "Registration form"; break;
@@ -2455,6 +2456,7 @@
   var LANYARD_TASKS = [
     { key: "printed", label: "QR code printed", field: "qrPrinted", atField: "qrPrintedAt" },
     { key: "qr", label: "QR code attached", field: "qrInserted", atField: "qrInsertedAt" },
+    { key: "fobprinted", label: "Fob label printed", field: "fobPrinted", atField: "fobPrintedAt", onsiteOnly: true },
     { key: "foblabel", label: "Fob labelled", field: "fobLabelled", atField: "fobLabelledAt", onsiteOnly: true }
   ];
   var ALL_TASKS = CHECKIN_TASKS.concat(LANYARD_TASKS);
@@ -2771,6 +2773,8 @@
       var printedAt = friendlyTime(p.at);
       if (printedAt && !r.qrPrintedAt) r.qrPrintedAt = printedAt;
       if (r.quickPrint === "waiting") r.quickPrint = "printed";
+    } else if (p.action === "markFobPrinted") {
+      if ((p.ids || []).indexOf(r.id) !== -1) r.fobPrinted = true;
     } else if (p.action === "setQuickPrint") {
       if (p.id === r.id) r.quickPrint = p.value ? "waiting" : null;
     }
@@ -2828,6 +2832,8 @@
       qrInsertedAt: r.qrInserted === undefined ? friendlyTime(localTasks[r.id] && localTasks[r.id].qr) : friendlyTime(r.qrInsertedAt),
       fobAttached: r.fobAttached === undefined ? !!(localTasks[r.id] && localTasks[r.id].fob) : !!r.fobAttached,
       fobAttachedAt: r.fobAttached === undefined ? friendlyTime(localTasks[r.id] && localTasks[r.id].fob) : friendlyTime(r.fobAttachedAt),
+      fobPrinted: r.fobPrinted === undefined ? !!(localTasks[r.id] && localTasks[r.id].fobprinted) : !!r.fobPrinted,
+      fobPrintedAt: friendlyTime(r.fobPrintedAt), fobPrintedBy: r.fobPrintedBy || null,
       fobLabelled: r.fobLabelled === undefined ? !!(localTasks[r.id] && localTasks[r.id].foblabel) : !!r.fobLabelled,
       fobLabelledAt: friendlyTime(r.fobLabelledAt), fobLabelledBy: r.fobLabelledBy || null,
       fobGiven: r.fobGiven === undefined ? !!(localTasks[r.id] && localTasks[r.id].fobgiven) : !!r.fobGiven,
@@ -3493,6 +3499,9 @@
       selected: new Set(),
       printPage: null,        // Print tab: null = lanyards | "quick" = quick print list | "stickers" = envelope stickers
       stickerOff: {},         // envelope stickers: people unticked (everyone with a room starts ticked)
+      stickerNew: false,      // only people whose fob label isn't marked printed
+      stickerLast: null,      // ids just sent to print, waiting for "Mark as printed"
+      stickerNote: "",
       stickerCollege: "", stickerSearch: "", stickerStart: 1, stickerOutline: false,
       quickSeen: {},          // people already offered (ticked) on the quick print page
       mainSelected: null,     // the main list's ticks, put back when the quick print page closes
@@ -3942,12 +3951,13 @@
     ["noFobGiven", "Fob not received", function (r) { return isOnsite(r) && !r.fobGiven; }],
     ["noShirt", "Shirt not received", function (r) { return hasShirtOrder(r) && !r.shirtGiven; }],
     ["noQr", "QR not attached", function (r) { return needsLanyardPrep(r) && !r.qrInserted; }],
+    ["noFobPrinted", "Fob label not printed", function (r) { return needsLanyardPrep(r) && isOnsite(r) && !r.fobPrinted; }],
     ["noFob", "Fob not labelled", function (r) { return needsLanyardPrep(r) && isOnsite(r) && !r.fobLabelled; }]
   ];
   var PEOPLE_STEP = 200;   // people drawn at a time in the People tab ("Load more" adds this many)
   function emptyPeopleFilters() {
     return { gender: "any", stay: "any", checkin: "any", pickup: "any", printed: "any", lost: false, allergy: false, medical: false, dietary: false, walkin: false,
-      noPack: false, noFobGiven: false, noShirt: false, noQr: false, noFob: false, teams: [], stakes: [], wards: [] };
+      noPack: false, noFobGiven: false, noShirt: false, noQr: false, noFobPrinted: false, noFob: false, teams: [], stakes: [], wards: [] };
   }
   function activeFilterCount(f) {
     var n = 0;
@@ -4452,6 +4462,7 @@
   function stickerShown() {
     var term = view.stickerSearch.trim().toLowerCase();
     return stickerPeople().filter(function (r) {
+      if (view.stickerNew && r.fobPrinted) return false;
       if (view.stickerCollege && r.college !== view.stickerCollege) return false;
       return !term || (holderName(r) + " " + r.name + " " + r.id + " " + (r.block || "") + " " + r.room).toLowerCase().indexOf(term) !== -1;
     });
@@ -4477,13 +4488,17 @@
           '<label class="preset-toggle"><input type="checkbox" data-sticker-outline="1"' + (view.stickerOutline ? ' checked' : '') + '>Show sticker outlines (for a plain paper test)</label>' +
         '</div>' +
         '<button class="btn btn-primary btn-block btn-lg" data-action="printStickers" type="button"' + (picked.length ? '' : ' disabled') + '>Print ' + fmtNum(picked.length) + (picked.length === 1 ? ' sticker' : ' stickers') + ' &middot; ' + pages.length + (pages.length === 1 ? ' sheet' : ' sheets') + '</button>' +
+        (view.stickerLast ? '<div class="card" style="display:flex;flex-direction:column;gap:10px"><strong>Did the stickers print properly?</strong>' +
+          '<div class="seg2"><button class="btn btn-yes" data-action="stickersPrinted" type="button">Yes, mark ' + fmtNum(view.stickerLast.length) + ' printed</button><button class="btn" data-action="stickersNotPrinted" type="button">No</button></div></div>' : '') +
+        (view.stickerNote ? '<div class="toast" role="status">' + esc(view.stickerNote) + '</div>' : '') +
         (noRoom.length ? '<div class="empty-note">No room yet, so no sticker: ' + noRoom.slice(0, 12).map(function (r) { return esc(holderName(r)); }).join(", ") + (noRoom.length > 12 ? ' and ' + (noRoom.length - 12) + ' more' : '') + '</div>' : '') +
-        '<div class="print-toolbar"><div class="print-filters">' + chip("", "All") + colleges.map(function (c) { return chip(c, c); }).join("") + '</div>' +
+        '<div class="print-toolbar"><div class="print-filters">' + chip("", "All") + colleges.map(function (c) { return chip(c, c); }).join("") +
+            '<button class="btn btn-sm' + (view.stickerNew ? ' is-on' : '') + '" data-action="stickerNew" type="button" aria-pressed="' + !!view.stickerNew + '">Not printed yet (' + fmtNum(all.filter(function (r) { return !r.fobPrinted; }).length) + ')</button></div>' +
           '<input class="text-input" id="stickerSearch" type="search" autocomplete="off" placeholder="Search name, wing or room" value="' + esc(view.stickerSearch) + '">' +
           '<div class="print-summary"><span>' + fmtNum(shown.length) + ' shown &middot; ' + fmtNum(picked.length) + ' of ' + fmtNum(all.length) + ' ticked</span><span style="display:flex;gap:6px">' +
             '<button class="btn btn-sm" data-action="stickersOn" type="button">Tick shown</button><button class="btn btn-sm" data-action="stickersOff" type="button">Untick shown</button></span></div></div>' +
         '<div class="print-list">' + (shown.length ? shown.map(function (r) {
-          return '<label class="print-row"><input type="checkbox" data-sticker-id="' + esc(r.id) + '"' + (view.stickerOff[r.id] ? '' : ' checked') + '><span class="print-row-text"><span class="print-row-name">' + esc(holderName(r)) + '</span><span class="print-row-ward">' + esc([r.college, r.block].filter(Boolean).join(" \u00b7 ")) + '</span></span><span class="mono">' + esc(r.room) + '</span></label>';
+          return '<label class="print-row"><input type="checkbox" data-sticker-id="' + esc(r.id) + '"' + (view.stickerOff[r.id] ? '' : ' checked') + '><span class="print-row-text"><span class="print-row-name">' + esc(holderName(r)) + '</span><span class="print-row-ward">' + esc([r.college, r.block].filter(Boolean).join(" \u00b7 ")) + '</span></span>' + (r.fobPrinted ? '<span class="pill pill-success pill-sm">Printed</span>' : '') + '<span class="mono">' + esc(r.room) + '</span></label>';
         }).join("") : '<div class="empty-note">No one matches.</div>') + '</div>' +
       '</div>' +
       '<div class="print-preview-col sticker-preview-col" aria-label="Sticker preview"><div class="print-preview-head"><strong>Preview</strong><span>' + (pages.length ? 'Sheet 1 of ' + pages.length : 'Nobody ticked') + '</span></div>' +
@@ -4492,10 +4507,28 @@
     var s = document.getElementById("stickerSearch");
     s.addEventListener("input", function () { view.stickerSearch = s.value; renderKeepingScroll(); var n = document.getElementById("stickerSearch"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); });
   }
+  // Ticks "Fob label printed" for everyone in the batch just printed.
+  function markStickersPrinted() {
+    var ids = view.stickerLast || [], before = {};
+    view.stickerLast = null;
+    ids.forEach(function (id) { var r = byId(state.registrants, id); if (!r) return; before[id] = !!r.fobPrinted; if (!r.fobPrinted) { r.fobPrinted = true; r.fobPrintedAt = nowTime(); r.fobPrintedBy = staffName || null; } });
+    view.stickerNote = fmtNum(ids.length) + (ids.length === 1 ? " fob label" : " fob labels") + " marked as printed.";
+    renderKeepingScroll();
+    if (!BACKEND_URL) return;
+    apiPost({ action: "markFobPrinted", ids: ids }).then(function (res) {
+      if (res && res.ok) return;
+      ids.forEach(function (id) { var r = byId(state.registrants, id); if (r && before[id] === false) { r.fobPrinted = false; r.fobPrintedAt = null; r.fobPrintedBy = null; } });
+      view.stickerNote = "Couldn’t mark them printed — " + friendlyErr(res && res.error);
+      if (view.printPage === "stickers") renderKeepingScroll();
+    }).catch(function () { /* the queue retries this */ });
+  }
   function printStickers() {
     stickerFont().then(function () {
-      var pages = stickerPages(stickerPicked());
+      var people = stickerPicked(), pages = stickerPages(people);
       if (!pages.length) return;
+      view.stickerNote = "";
+      // A plain paper test isn't the real thing, so it doesn't ask.
+      view.stickerLast = view.stickerOutline ? null : people.map(function (r) { return r.id; });
       var box = document.getElementById("printSheet");
       box.classList.remove("is-fold", "is-duplex", "no-cut");
       box.innerHTML = pages.map(function (p) { return '<div class="print-page sticker-page">' + stickerPageSvg(p, view.stickerOutline) + '</div>'; }).join("");
@@ -5349,6 +5382,7 @@
 
     // Someone counts as checked in once every item on the list is done.
     if (t.key === "qr" && c.next && !r.qrPrinted) { r.qrPrinted = true; r.qrPrintedAt = nowTime(); }
+    if (t.key === "foblabel" && c.next && !r.fobPrinted) { r.fobPrinted = true; r.fobPrintedAt = nowTime(); r.fobPrintedBy = staffName || null; }
     var allDone = checkinAllDone(r);
     var checkInChange = null;
     if (!forCheckin) { /* lanyard prep: no check-in change */ }
@@ -5520,7 +5554,7 @@
         r.college || "", r.room || "", r.shirtSize || "", r.shirtColour || "", r.shirtPaid || "",
         r.walkin ? 1 : 0, r.needsPickup ? 1 : 0, r.pickupTime || "",
         r.formDone === false ? 0 : 1, r.needsReprint ? 1 : 0, r.photoOrig || (r.photo ? String(r.photo).slice(0, 120) : ""),
-        r.qrInserted ? 1 : 0, r.fobLabelled ? 1 : 0, r.fobGiven ? 1 : 0, r.quickPrint || "", r.shirtsOrdered || "");
+        r.qrInserted ? 1 : 0, r.fobPrinted ? 1 : 0, r.fobLabelled ? 1 : 0, r.fobGiven ? 1 : 0, r.quickPrint || "", r.shirtsOrdered || "");
     }
     return parts.join("\u0001");
   }
@@ -7437,8 +7471,8 @@
             '<div class="capacity-track"><div class="capacity-fill" style="width:' + lanyardPct + '%"></div></div>' +
             '<span class="capacity-label mono">' + lanyardPct + '%</span>' +
           '</div>' +
-          '<div class="id-print-note" style="margin-top:6px">QR code printed and attached, plus the fob labelled for on-site people' +
-            (lanyardQrOnly ? ' &middot; ' + lanyardQrOnly + ' only need their fob labelled' : '') + '</div>' +
+          '<div class="id-print-note" style="margin-top:6px">QR code printed and attached, plus the fob label printed and on for on-site people' +
+            (lanyardQrOnly ? ' &middot; ' + lanyardQrOnly + ' only need their fob done' : '') + '</div>' +
         '</div>' +
         liveFeedHtml() +
         teamBreakdown +
@@ -8783,6 +8817,9 @@
       else if (action === "quickPrint") setQuickPrint(t.getAttribute("data-id"), t.getAttribute("data-on") === "1");
       else if (action === "printTab") setPrintTab(t.getAttribute("data-tab"));
       else if (action === "stickerCollege") { view.stickerCollege = t.getAttribute("data-value") || ""; renderKeepingScroll(); }
+      else if (action === "stickerNew") { view.stickerNew = !view.stickerNew; renderKeepingScroll(); }
+      else if (action === "stickersPrinted") markStickersPrinted();
+      else if (action === "stickersNotPrinted") { view.stickerLast = null; renderKeepingScroll(); }
       else if (action === "stickersOn") stickersTick(true);
       else if (action === "stickersOff") stickersTick(false);
       else if (action === "printStickers") printStickers();
