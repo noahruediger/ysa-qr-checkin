@@ -187,6 +187,7 @@ function guardText_(v, max, multiline) {
 function guardPhone_(v) {
   var t = guardText_(v, 40, false);
   if (t == null) return null;
+  t = t.replace(/^'/, '');   // "+61 ..." is fine: phone cells are always written as text
   if (!/^[0-9+\-().\s]+$/.test(t)) return null;
   var digits = t.replace(/\D/g, '');
   if (digits.length < 8 || digits.length > 15) return null;

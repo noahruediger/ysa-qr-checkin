@@ -465,6 +465,7 @@ function doGet(e) {
     // Public registration lookup. The key here is the per-person HMAC, not ACCESS_CODE.
     // Checked before the staff lock so a missing access code can't read this as "locked".
     if (action === 'regInfo') return jsonOut_(regInfo_(e.parameter));
+    if (action === 'walkinInfo') return jsonOut_(walkinInfo_(e.parameter));   // WalkinSelf.gs, public like regInfo
     if (!keyOk_(e.parameter.key)) return jsonOut_({ ok: false, error: 'locked' });
     // Approvals (Staff.gs): only staffStatus works before an Admin has approved this phone.
     if (action === 'staffStatus') return jsonOut_(staffStatus_(e.parameter));
@@ -501,6 +502,8 @@ function doGet(e) {
     if (action === 'heartbeat') return jsonOut_(staffHeartbeat_(e.parameter));   // Staff.gs
     if (action === 'regLink') return jsonOut_(regLink_(e.parameter));           // Register.gs
     if (action === 'regWatch') return jsonOut_(regWatch_(e.parameter));         // Register.gs
+    if (action === 'walkinLink') return jsonOut_(walkinLink_(e.parameter));     // WalkinSelf.gs
+    if (action === 'walkinPending') return jsonOut_(walkinPending_(e.parameter));   // WalkinSelf.gs
     return jsonOut_({ ok: false, error: 'Unknown action: ' + action });
   } catch (err) {
     return jsonOut_({ ok: false, error: String(err) });
@@ -518,6 +521,7 @@ function doPost(e) {
     // Public registration. Same HMAC as regInfo; no ACCESS_CODE and no staff approval.
     if (body.action === 'regInfo') return jsonOut_(regInfo_(body));
     if (body.action === 'regSubmit') return jsonOut_(regSubmit_(body));
+    if (body.action === 'walkinSubmit') return jsonOut_(walkinSubmit_(body));   // WalkinSelf.gs
     if (!keyOk_(body.key)) return jsonOut_({ ok: false, error: 'locked' });
     // Approvals (Staff.gs): a phone that isn't approved can only sign up (registerStaff).
     if (body.action !== 'registerStaff') {

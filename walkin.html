@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Walk-in sign-up · YSA Convention</title>
+<meta name="theme-color" content="#2b6e7a">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,560;9..144,650&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ground: #f5f2ea; --surface: #fffefb; --ink: #20262b; --ink-soft: #55524a; --muted: #85806f;
+    --line: #ddd5c2; --accent: #2b6e7a; --accent-ink: #0f3d45; --success: #3f7d45; --success-tint: #e2eee0;
+    --critical: #a23b2e; --critical-tint: #f4dfd9; --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--ground); color: var(--ink); }
+  body { font-family: "IBM Plex Sans", system-ui, sans-serif; min-height: 100vh; }
+  main { max-width: 440px; margin: 0 auto; padding: 22px 16px 40px; display: flex; flex-direction: column; gap: 14px; }
+  .eyebrow { font-size: 11.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); font-weight: 600; }
+  h1 { font-family: Fraunces, Georgia, serif; font-weight: 560; font-size: 28px; line-height: 1.15; margin: 0; }
+  p.lead { margin: 0; color: var(--ink-soft); font-size: 14.5px; line-height: 1.45; }
+  form, .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+  label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--ink-soft); }
+  label span.opt { font-weight: 400; color: var(--muted); }
+  input, textarea {
+    font: inherit; font-size: 16px; font-weight: 400; color: var(--ink);
+    border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: #fff; width: 100%;
+  }
+  textarea { min-height: 84px; resize: vertical; }
+  input:focus, textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }
+  .selfie { display: flex; align-items: center; gap: 14px; padding: 12px; border: 1px dashed var(--line); border-radius: 12px; background: #faf7f0; }
+  .preview {
+    width: 88px; height: 88px; border-radius: 50%; overflow: hidden; flex: none;
+    background: #fff; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center;
+    color: var(--muted); font-size: 28px;
+  }
+  .preview img { width: 100%; height: 100%; object-fit: cover; }
+  .selfie-copy { display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; font-weight: 400; color: var(--muted); line-height: 1.35; }
+  .file { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  button, .btn {
+    font: inherit; font-weight: 600; font-size: 15px; border-radius: 10px; border: 1px solid var(--accent);
+    background: var(--accent); color: #fff; padding: 12px 14px; cursor: pointer;
+  }
+  button.secondary { background: #fff; color: var(--accent-ink); align-self: flex-start; padding: 8px 12px; font-size: 14px; }
+  button:disabled { opacity: 0.55; cursor: default; }
+  .err { background: var(--critical-tint); color: var(--critical); border-radius: 10px; padding: 10px 12px; font-size: 13.5px; }
+  .err[hidden], [hidden] { display: none !important; }
+  .ok { background: var(--success-tint); color: var(--success); border: 1.5px solid var(--success); }
+  .ok strong { font-family: Fraunces, Georgia, serif; font-size: 26px; font-weight: 560; display: block; margin-bottom: 6px; }
+  .status { color: var(--muted); font-size: 14px; }
+  .cam { position: relative; border-radius: 12px; overflow: hidden; background: #111; aspect-ratio: 1; }
+  .cam video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cam::after { content: ""; position: absolute; inset: 16%; border: 3px solid rgba(255,255,255,0.85); border-radius: 14px; }
+  .typed { display: flex; gap: 8px; }
+  .typed input { text-transform: uppercase; }
+  .typed button { flex: none; }
+  .cardcode { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: #faf7f0; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 13.5px; }
+  .cardcode b { font-size: 18px; color: var(--accent-ink); }
+  #doneId { white-space: nowrap; }
+  .steps { font-size: 12.5px; color: var(--muted); }
+  .wait { background: #fdf3dd; border: 1.5px solid #b9832b; }
+  .wait h1 { color: #7a5312; }
+</style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">Brisbane YSA Convention</div>
+  <section id="loading" class="lead">Opening the sign-up page…</section>
+  <section id="bad" class="card" hidden>
+    <h1>This link doesn’t work</h1>
+    <p class="lead">Scan the walk-in sign-up QR again, or ask someone at the desk.</p>
+  </section>
+
+  <section id="scan" class="card" hidden>
+    <span class="steps">Step 1 of 2</span>
+    <h1>Scan your card</h1>
+    <p class="lead">Point your camera at the QR code on the blank card you were given.</p>
+    <div class="cam" id="cam" hidden><video id="video" autoplay muted playsinline></video></div>
+    <button type="button" id="startCam">Open camera</button>
+    <label for="code">Or type the code on the card</label>
+    <div class="typed">
+      <input id="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder="YSA-A0001">
+      <button type="button" id="useCode">Next</button>
+    </div>
+    <div class="err" id="scanErr" role="alert" hidden></div>
+  </section>
+
+  <form id="form" novalidate hidden>
+    <span class="steps">Step 2 of 2</span>
+    <h1>Your details</h1>
+    <div class="cardcode"><span>Your card <b id="cardId"></b></span><button type="button" class="secondary" id="rescan">Wrong card?</button></div>
+    <label>Full name <input id="name" type="text" autocomplete="name" autocapitalize="words" maxlength="80"></label>
+    <label>Mobile number <input id="mobile" type="tel" inputmode="tel" autocomplete="tel" maxlength="40" placeholder="04xx xxx xxx"></label>
+    <label>Email address <input id="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" maxlength="120"></label>
+    <label><span>Ward or stake <span class="opt">(optional)</span></span> <input id="ward" type="text" autocapitalize="words" maxlength="80"></label>
+    <div class="err" id="formErr" role="alert" hidden></div>
+    <button type="submit" id="submit">Send my details</button>
+  </form>
+
+  <section id="done" class="card wait" hidden>
+    <h1 id="doneTitle">Almost done</h1>
+    <p class="lead"><strong>Your card isn’t active yet.</strong> Take card <b id="doneId"></b> to the desk. They’ll take your photo, turn the card on and give you a lanyard.</p>
+    <button type="button" class="secondary" id="edit">Change my details</button>
+    <button type="button" class="secondary" id="another">Sign up someone else</button>
+  </section>
+</main>
+<script src="vendor/jsQR.js"></script>
+<script>
+(function () {
+  "use strict";
+  // Opened from the walk-in sign-up QR. This page can only send details in: it can't see the list or activate a card.
+  var params = new URLSearchParams(location.search);
+  var key = (params.get("key") || "").trim(), api = (params.get("api") || "").trim();
+  var $ = function (id) { return document.getElementById(id); };
+  var cardId = "", stream = null, checking = false, canvas = document.createElement("canvas");
+
+  // Lets this phone fix its own details later, and stops another phone changing them.
+  var token = "";
+  try { token = localStorage.getItem("ysaWalkinToken") || ""; } catch (e) { /* private browsing */ }
+  if (!/^[a-z0-9]{32}$/.test(token)) {
+    token = Array.from(crypto.getRandomValues(new Uint8Array(16))).map(function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+    try { localStorage.setItem("ysaWalkinToken", token); } catch (e2) { /* this visit only */ }
+  }
+
+  function show(id) {
+    ["loading", "bad", "scan", "form", "done"].forEach(function (n) { $(n).hidden = n !== id; });
+    if (id !== "scan") stopCam();
+    window.scrollTo(0, 0);
+  }
+  function setErr(id, msg) { $(id).hidden = !msg; $(id).textContent = msg || ""; }
+  function apiOk(raw) {
+    try {
+      var u = new URL(raw), host = u.hostname;
+      return (u.protocol === "https:" && /(^|\.)script\.google(usercontent)?\.com$/i.test(host)) || (u.protocol === "http:" && (host === "127.0.0.1" || host === "localhost"));
+    } catch (e) { return false; }
+  }
+  function info(extra) {
+    return fetch(api + (api.indexOf("?") === -1 ? "?" : "&") + "action=walkinInfo&key=" + encodeURIComponent(key) + (extra || "")).then(function (r) { return r.json(); });
+  }
+  function friendly(msg) {
+    msg = String(msg || "");
+    if (msg === "busy") return "Lots of people are signing up. Try again in a moment.";
+    if (msg === "used") return "That card has already been used. Check the code, or ask the desk for another card.";
+    if (msg === "notcard") return "That isn’t a walk-in card. The code looks like YSA-A0001.";
+    if (!msg || msg === "invalid" || msg.length > 160) return "That didn’t work. Try again, or go to the desk.";
+    return msg;
+  }
+
+  // ---------- step 1: their card ----------
+  function stopCam() {
+    if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+    stream = null; $("cam").hidden = true; $("startCam").hidden = false;
+  }
+  function startCam() {
+    setErr("scanErr", "");
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { setErr("scanErr", "This browser can’t open the camera. Type the code instead."); return; }
+    $("startCam").hidden = true;
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } }, audio: false }).then(function (s) {
+      if ($("scan").hidden) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
+      stream = s; $("cam").hidden = false; $("video").srcObject = s;
+      var p = $("video").play(); if (p && p.catch) p.catch(function () {});
+      setTimeout(tick, 200);
+    }).catch(function () { stopCam(); setErr("scanErr", "The camera didn’t open. Allow camera access and try again, or type the code instead."); });
+  }
+  function tick() {
+    if (!stream) return;
+    var v = $("video"), w = v.videoWidth, h = v.videoHeight;
+    if (w && h && !checking) {
+      var k = Math.min(1, 640 / Math.max(w, h)), cw = Math.round(w * k), ch = Math.round(h * k);
+      canvas.width = cw; canvas.height = ch;
+      var c = canvas.getContext("2d", { willReadFrequently: true });
+      c.drawImage(v, 0, 0, cw, ch);
+      var hit = window.jsQR && window.jsQR(c.getImageData(0, 0, cw, ch).data, cw, ch);
+      if (hit && hit.data && hit.data !== tick.last) { tick.last = hit.data; useCard(hit.data); }
+    }
+    setTimeout(tick, 120);
+  }
+  function useCard(raw) {
+    var id = String(raw || "").trim().toUpperCase();
+    if (/^A?\d{1,4}$/.test(id)) id = "YSA-A" + ("000" + id.replace("A", "")).slice(-4);
+    if (!/^YSA-A\d{4}$/.test(id)) { setErr("scanErr", friendly("notcard")); return; }
+    if (checking) return;
+    checking = true; $("useCode").disabled = true; setErr("scanErr", "");
+    $("useCode").textContent = "Checking…";
+    info("&id=" + encodeURIComponent(id) + "&token=" + token).then(function (d) {
+      if (d && d.ok) { cardId = id; $("cardId").textContent = id; $("code").value = id; show("form"); }
+      else setErr("scanErr", friendly(d && d.error));
+    }, function () { tick.last = ""; setErr("scanErr", "Couldn’t connect. Check your signal and try again."); }).then(function () {
+      checking = false; $("useCode").disabled = false; $("useCode").textContent = "Next";
+    });
+  }
+  function toScan() { tick.last = ""; $("code").value = ""; setErr("scanErr", ""); show("scan"); }
+  $("startCam").addEventListener("click", startCam);
+  $("useCode").addEventListener("click", function () { useCard($("code").value); });
+  $("code").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); useCard($("code").value); } });
+  $("rescan").addEventListener("click", toScan);
+
+  // ---------- step 2: their details ----------
+  $("form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var btn = $("submit"), f = function (id) { return $(id).value.trim(); };
+    var digits = f("mobile").replace(/\D/g, "").length;
+    var bad = f("name").length < 2 ? ["name", "Enter your full name."]
+      : digits < 8 || digits > 15 ? ["mobile", "Enter your mobile number."]
+      : !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f("email")) ? ["email", "Check your email address."] : null;
+    if (bad) { setErr("formErr", bad[1]); $(bad[0]).focus(); return; }
+    btn.disabled = true; btn.textContent = "Sending…"; setErr("formErr", "");
+    var again = function (msg) { btn.disabled = false; btn.textContent = "Send my details"; if (msg) setErr("formErr", msg); };
+    fetch(api, { method: "POST", body: JSON.stringify({ action: "walkinSubmit", key: key, token: token, id: cardId, name: f("name"), mobile: f("mobile"), email: f("email"), ward: f("ward") }) })
+      .then(function (r) { return r.json(); }).then(function (d) {
+        if (!d || !d.ok) { again(friendly(d && d.error)); return; }
+        again(); $("doneTitle").textContent = "Almost done, " + f("name").split(/\s+/)[0]; $("doneId").textContent = cardId; show("done");
+      }, function () { again("Couldn’t connect. Check your signal and try again."); });
+  });
+  $("edit").addEventListener("click", function () { show("form"); });
+  $("another").addEventListener("click", function () { ["name", "mobile", "email", "ward"].forEach(function (k) { $(k).value = ""; }); toScan(); });
+
+  if (!key || !apiOk(api)) { show("bad"); return; }
+  info().then(function (d) { show(d && d.ok ? "scan" : "bad"); }, function () { $("loading").textContent = "Couldn’t connect. Check your signal and reload this page."; });
+})();
+</script>
+</body>
+</html>
