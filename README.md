@@ -207,3 +207,13 @@ Each open app asks the Sheet "has anything changed?" every 8 seconds (a tiny req
 - **Settings → Submit problem / View problems** — staff report issues to a `Problems` tab and mark them resolved.
 - **Settings → People with access** — every phone that has connected, with the person's name and role, from a `Staff` tab. This is a record, not a lock: anyone with the /exec URL can still connect.
 - **Dashboard → Staff online** — the same list, with anyone who's had the app open in the last 5 minutes shown as online. Each open app checks in with the Sheet every couple of minutes (more often while the Dashboard is open), which updates `Last Seen` and `Last Active` on the Staff tab.
+
+## Convention-week additions (28 Dec 2026)
+
+- **Signup.gs** is a new Apps Script file (sign someone up at the desk, retake a photo).
+- **Access levels:** Admin, Logistics, Security, Coordinator, Other. **Super Admin** approves people and changes roles; only a Super Admin can make another one. If a Sheet has no Super Admin, its Admins can approve.
+- **Lanyard preparation:** QR code printed (`QR Printed`), QR code attached (`QR Inserted`), Fob labelled (`Fob Labelled`, on-site only).
+- **Check-in list:** Check-in pack, Fob received (`Fob Received`, on-site only), Shirt received. Someone is checked in once everything that applies to them is ticked: no shirt needed if they didn't order one.
+- **Quick print list** (`Quick Print` column: Yes = waiting, Printed): Print > Quick print list.
+- **Photos** go in the registration form's photo folder when the script's Google account can add files to it (Script Property `PHOTO_FOLDER_ID`), otherwise in "YSA Walk-in Photos".
+- Tests: `node .overnight/test-backend.js`, `node .overnight/test-selfreg.js`, `python3 .overnight/smoke-week.py`.

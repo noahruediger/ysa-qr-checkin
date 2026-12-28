@@ -15,7 +15,7 @@
 var REV_ACTIONS = {
   checkin: 1, uncheckin: 1, setLost: 1, toggleLost: 1, markPrinted: 1,
   markPickedUp: 1, markTask: 1, resetPrinted: 1, resetCheckins: 1, registerWalkin: 1, resetWalkins: 1,
-  regSubmit: 1, clearReprint: 1, trashCard: 1
+  regSubmit: 1, clearReprint: 1, trashCard: 1, setQuickPrint: 1, setPhoto: 1, addPerson: 1, staffRegister: 1
 };
 
 var LOST_PROP = 'lostPeople';   // JSON { "YSA-0001": { name, team, at, by } }
@@ -85,7 +85,10 @@ function feedDetail_(body, r, out) {
   if (a === 'setLost' || a === 'toggleLost') return r && r.lost ? 'Reported LOST' : 'Found';
   if (a === 'markPickedUp') return on ? 'Picked up from the airport' : 'Airport pickup undone';
   if (a === 'markTask') {
-    if (body.task === 'qr') return on ? 'Lanyard: QR code inserted' : 'Lanyard: QR code untick';
+    if (body.task === 'printed') return on ? 'Lanyard: QR code printed' : 'Lanyard: printed untick';
+    if (body.task === 'qr') return on ? 'Lanyard: QR code attached' : 'Lanyard: QR code untick';
+    if (body.task === 'foblabel') return on ? 'Lanyard: fob labelled' : 'Lanyard: fob label untick';
+    if (body.task === 'fobgiven') return 'Fob' + (on ? ' given' : ' untick') + (on && out && out.justCheckedIn ? ' \u2014 now checked in' : '');
     if (body.task === 'fob') return on ? 'Lanyard: fob attached' : 'Lanyard: fob untick';
     var what = body.task === 'pack' ? 'Check-in pack' : body.task === 'shirt' ? 'Shirt' : String(body.task);
     return what + (on ? ' given' : ' untick') + (on && out && out.justCheckedIn ? ' \u2014 now checked in' : '');
@@ -101,6 +104,10 @@ function feedDetail_(body, r, out) {
   if (a === 'regSubmit') return 'Registered on the day';
   if (a === 'clearReprint') return 'Lanyard reprint done';
   if (a === 'trashCard') return 'Lanyard card trashed';
+  if (a === 'setQuickPrint') return on ? 'Added to the quick print list' : 'Taken off the quick print list';
+  if (a === 'setPhoto') return 'Photo retaken';
+  if (a === 'addPerson') return 'Added at the desk';
+  if (a === 'staffRegister') return 'Signed up at the desk';
   return String(a);
 }
 

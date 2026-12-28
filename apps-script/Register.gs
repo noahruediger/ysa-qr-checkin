@@ -219,7 +219,8 @@ function guardPhoto_(dataUri) {
   return { dataUri: 'data:' + mime + ';base64,' + b64 };
 }
 
-function validateReg_(body) {
+// photoOptional: staff filling the form in for someone can save it without a photo.
+function validateReg_(body, photoOptional) {
   body = body || {};
   var mobile = guardPhone_(body.mobile);
   if (mobile == null) return { ok: false, error: 'Enter a mobile number.' };
@@ -233,7 +234,7 @@ function validateReg_(body) {
   if (allergies == null) return { ok: false, error: 'Allergies and dietary needs need to be shorter.' };
   var medical = body.medical == null || body.medical === '' ? '' : guardText_(body.medical, 800, true);
   if (medical == null) return { ok: false, error: 'Medical info needs to be shorter.' };
-  var photo = guardPhoto_(body.photo);
+  var photo = photoOptional && !body.photo ? { dataUri: '' } : guardPhoto_(body.photo);
   if (photo.error) return { ok: false, error: photo.error };
   return {
     ok: true,
@@ -270,12 +271,33 @@ function regSubmit_(body) {
     if (!cleaned.ok) return { ok: false, error: cleaned.error };
     if (!regColsReady_(gate.map)) return { ok: false, error: 'Could not save. Try again.' };
 
+    return saveReg_(gate, cleaned, { action: 'regSubmit', id: gate.id });
+  } catch (err) {
+    return { ok: false, error: 'Could not save. Try again.' };
+  }
+}
+
+// Staff filling in the same form at the desk (computer or phone). Normal staff access checks apply
+// (Code.gs runs those before it gets here).
+function staffRegister_(body) {
+  var id = String(body.id || '').trim().toUpperCase();
+  if (!REG_ID_RE.test(id)) return { ok: false, error: 'Not a registrant QR ID' };
+  var gate = openReg_(id, regMac_(id));
+  if (!gate.ok) return { ok: false, error: 'Unknown ID: ' + id };
+  var cleaned = validateReg_(body, true);
+  if (!cleaned.ok) return cleaned;
+  if (!regColsReady_(gate.map)) return { ok: false, error: 'The Registrants tab is missing a form column.' };
+  return saveReg_(gate, cleaned, { action: 'staffRegister', id: id, by: body.by, deviceId: body.deviceId });
+}
+
+function saveReg_(gate, cleaned, logBody) {
+  try {
     var who = (regFirstName_(gate.row, gate.map) + ' ' +
       (gate.map['Last Name'] ? String(gate.row[gate.map['Last Name'] - 1] || '') : '')).trim();
     var photoUrl = '';
-    try { photoUrl = saveWalkinPhoto_(cleaned.photo, gate.id, who || gate.id); }
+    try { if (cleaned.photo) photoUrl = saveWalkinPhoto_(cleaned.photo, gate.id, who || gate.id); }
     catch (photoErr) { photoUrl = ''; }
-    if (!photoUrl) return { ok: false, error: 'Could not save the photo. Try again.' };
+    if (cleaned.photo && !photoUrl) return { ok: false, error: 'Could not save the photo. Try again.' };
 
     var id = gate.id;
     var out = withSheetLock_(function () {
@@ -305,16 +327,19 @@ function regSubmit_(body) {
       putReg_(sh, map, rowNum, row, 'Dietary Restrictions', yes, false);
       putReg_(sh, map, rowNum, row, 'Dietary Detail', note, false);
       putReg_(sh, map, rowNum, row, 'Medical / Disability Notes', cleaned.medical, false);
-      putReg_(sh, map, rowNum, row, 'Photo URL', photoUrl, false);
+      if (photoUrl) putReg_(sh, map, rowNum, row, 'Photo URL', photoUrl, false);
       putReg_(sh, map, rowNum, row, 'Form Done', 'Yes', false);
       putReg_(sh, map, rowNum, row, 'Needs Reprint', 'Yes', false);
-      flushDirty_(sh, rowNum, row);
+      // They need a lanyard now, so they go straight on the quick print list.
+      putReg_(sh, map, rowNum, row, 'Quick Print', 'Yes', false);
+      putReg_(sh, map, rowNum, row, 'Quick Print At', nowStamp_(), true);
+      flushDirty_(sh, rowNum, row, map);
       return { ok: true, registrant: rowToRegistrant_(row, map) };
     });
-    var logged = commitWrite_({ action: 'regSubmit', id: id }, out);
+    var logged = commitWrite_(logBody, out);
     if (!logged || logged.error === 'busy') return { ok: false, error: 'busy' };
     if (!logged.ok) return { ok: false, error: 'Could not save. Try again.' };
-    return { ok: true, registered: true };
+    return logBody.action === 'staffRegister' ? logged : { ok: true, registered: true };
   } catch (err) {
     return { ok: false, error: 'Could not save. Try again.' };
   }

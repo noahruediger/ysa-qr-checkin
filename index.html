@@ -1702,7 +1702,24 @@
   .lanyard-confirm.is-done { border-color: var(--success); background: var(--success-tint); }
   .lanyard-big-btn { min-height: 56px; font-size: 17px; margin-top: 10px; }
   .filter-hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .task-note { font-size: 12.5px; color: var(--ink-soft); }
   .danger-row { display: flex; gap: 8px; }
+  .person-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .people-total { font-family: "IBM Plex Mono", monospace; font-size: 13px; font-weight: 600; background: var(--accent-tint); color: var(--accent-ink); border-radius: 999px; padding: 4px 12px; white-space: nowrap; }
+  .quick-row { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-m); padding: 8px 10px; }
+  .quick-row label { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; cursor: pointer; }
+  .quick-row input[type=checkbox] { width: 20px; height: 20px; flex: none; }
+  .quick-open { display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left; width: 100%; }
+  .cam-overlay { position: absolute; inset: 0; z-index: 40; background: rgba(20,24,26,0.7); display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .cam-box { width: 100%; max-width: 520px; max-height: 100%; overflow: auto; background: var(--surface); border-radius: var(--radius-l); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .cam-box video { width: 100%; max-height: 55vh; background: #000; border-radius: var(--radius-m); object-fit: contain; }
+  .seg2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .seg2 .btn.is-on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .signup-form { display: flex; flex-direction: column; gap: 12px; }
+  .signup-form label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-weight: 600; }
+  .signup-form .text-input { width: 100%; font-size: 16px; font-family: inherit; }
+  .signup-photo { display: flex; align-items: center; gap: 12px; }
+  .signup-photo img { width: 72px; height: 72px; object-fit: cover; border-radius: 12px; }
   .danger-row .btn { flex: 1 1 0; min-width: 0; }
   .lanyard-last { font-size: 14px; font-weight: 600; color: var(--success); margin: 2px 0; }
 </style>
@@ -1990,7 +2007,7 @@
   // A request that never returns is cut off by trackedFetch's timeout, and a busy Sheet
   // answers "busy" (script lock), so neither can stall this pump.
   var WRITE_STORE = "qrCheckinWriteQueue";
-  var DURABLE_ACTIONS = { checkin: 1, uncheckin: 1, markTask: 1, markPickedUp: 1, setLost: 1, markPrinted: 1, clearReprint: 1, trashCard: 1 };
+  var DURABLE_ACTIONS = { checkin: 1, uncheckin: 1, markTask: 1, markPickedUp: 1, setLost: 1, markPrinted: 1, clearReprint: 1, trashCard: 1, setQuickPrint: 1 };
   var durableQueue = [];
   var memQueue = [];
   var writeBusy = false;
@@ -2036,7 +2053,7 @@
     if (isCheckAction(next.action) && isCheckAction(prev.action)) return !!next.id && next.id === prev.id;
     if (next.action !== prev.action) return false;
     if (next.action === "markTask") return next.id === prev.id && next.task === prev.task;
-    if (next.action === "markPickedUp" || next.action === "setLost") return !!next.id && next.id === prev.id;
+    if (next.action === "markPickedUp" || next.action === "setLost" || next.action === "setQuickPrint") return !!next.id && next.id === prev.id;
     return false;
   }
   function dropDurable(job, superseded) {
@@ -2074,12 +2091,13 @@
   function friendlyErr(message) {
     var s = String(message || "something went wrong").replace(/^Error:\s*/i, "").trim();
     if (/failed to fetch|networkerror|load failed|network request failed|offline/i.test(s)) return "the phone can’t reach the Sheet.";
-    if (s === "pending") return "an Admin hasn’t approved this phone yet.";
-    if (s === "denied") return "an Admin has removed this phone’s access.";
+    if (s === "pending") return "a Super Admin hasn’t approved this phone yet.";
+    if (s === "denied") return "a Super Admin has removed this phone’s access.";
     if (s === "unregistered") return "this phone needs to sign up first (your name and role).";
-    if (s === "last admin") return "there has to be at least one Admin, so make someone else Admin first.";
+    if (s === "last admin") return "there has to be at least one Super Admin, so make someone else Super Admin first.";
     if (s === "locked") return "this Sheet needs an access code. Enter it in Settings, then tap Connect.";
     if (s === "busy") return "the Sheet is busy. It will retry.";
+    if (s === "super admin only") return "only a Super Admin can approve people or change roles.";
     if (s === "admin only") return "only an Admin phone can do that (Settings → This phone → Change).";
     if (s.length > 160) s = s.slice(0, 160) + "…";
     return /[.!?]$/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s.charAt(0).toLowerCase() + s.slice(1) + ".";
@@ -2299,6 +2317,10 @@
       case "resetWalkins": what = "Reset scanned walk-in cards"; who = ""; break;
       case "clearReprint": what = "Marked lanyard reprint done"; break;
       case "trashCard": what = "Trashed lanyard card"; break;
+      case "setQuickPrint": what = p.value ? "Added to the quick print list" : "Took off the quick print list"; break;
+      case "setPhoto": what = "New photo"; break;
+      case "addPerson": what = "New person"; who = ((p.firstName || "") + " " + (p.lastName || "")).trim(); break;
+      case "staffRegister": what = "Registration form"; break;
       default: what = String(p.action || "Change");
     }
     return { what: what, who: who };
@@ -2416,18 +2438,31 @@
   // Check-in checklist. Each task is a Yes/No column pair in the Sheet (e.g. "Pack Given" / "Pack Given At").
   // Ticks are also remembered on this phone, like pickup ticks.
   var CHECKIN_TASKS = [
-    { key: "pack", label: "Check-in pack", field: "packGiven", atField: "packGivenAt" },
-    { key: "shirt", label: "Shirt collection", field: "shirtGiven", atField: "shirtGivenAt" }
+    { key: "pack", label: "Check-in pack", note: "(Including water bottle)", field: "packGiven", atField: "packGivenAt", ask: "Have they been given their check-in pack, including the water bottle?" },
+    { key: "fobgiven", label: "Fob received", field: "fobGiven", atField: "fobGivenAt", onsiteOnly: true, ask: "Have they been given their room fob?" },
+    { key: "shirt", label: "Shirt received", field: "shirtGiven", atField: "shirtGivenAt", ask: "Have they been given their shirt?" }
   ];
   // Lanyard preparation, done before convention. Same markTask write as the check-in list, but these
-  // never check anyone in. The fob is only for on-site people (they have a room); off-site people
-  // are ready once their QR slip is in.
+  // never check anyone in. The fob is only for on-site people (they have a room).
   var LANYARD_TASKS = [
-    { key: "qr", label: "QR code inserted", field: "qrInserted", atField: "qrInsertedAt" },
-    { key: "fob", label: "Fob attached", field: "fobAttached", atField: "fobAttachedAt", onsiteOnly: true }
+    { key: "printed", label: "QR code printed", field: "qrPrinted", atField: "qrPrintedAt" },
+    { key: "qr", label: "QR code attached", field: "qrInserted", atField: "qrInsertedAt" },
+    { key: "foblabel", label: "Fob labelled", field: "fobLabelled", atField: "fobLabelledAt", onsiteOnly: true }
   ];
   var ALL_TASKS = CHECKIN_TASKS.concat(LANYARD_TASKS);
   function isCheckinTask(key) { return CHECKIN_TASKS.some(function (t) { return t.key === key; }); }
+  // Did they order a shirt? Same rule as hasShirtOrder_ in Code.gs.
+  function hasShirtOrder(r) {
+    return [r.shirtsOrdered, r.shirtColour, r.shirtSize].some(function (v) {
+      var t = String(v == null ? "" : v).trim();
+      return !!t && !/^(0|no|none|n\/?a|-+)$/i.test(t);
+    });
+  }
+  // The check-in list shows the shirt row to everyone, but only what applies has to be ticked:
+  // no fob for off-site people, no shirt for people who didn't order one.
+  function checkinRowsFor(r) { return CHECKIN_TASKS.filter(function (t) { return !t.onsiteOnly || isOnsite(r); }); }
+  function checkinTasksFor(r) { return checkinRowsFor(r).filter(function (t) { return t.key !== "shirt" || hasShirtOrder(r); }); }
+  function checkinAllDone(r) { return checkinTasksFor(r).every(function (t) { return !!r[t.field]; }); }
   function isOnsite(r) {
     if (!r) return false;
     if (r.onsite === true || r.onsite === false) return r.onsite;
@@ -2547,6 +2582,8 @@
     var colour = sheetFact(firstFact(r, "shirtColour", /shirt.*colou?r/i));
     var paid = paidFact(firstFact(r, "shirtPaid", /shirt.*paid/i));
     var bits = [];
+    var count = parseInt(r.shirtsOrdered, 10);
+    if (count > 0) bits.push(count + (count === 1 ? " shirt" : " shirts"));
     if (!size.empty) bits.push("Size " + size.text);
     else if (size.unknown) bits.push("Size unknown");
     if (!colour.empty) bits.push(colour.text);
@@ -2725,6 +2762,9 @@
       r.qrPrinted = true;
       var printedAt = friendlyTime(p.at);
       if (printedAt && !r.qrPrintedAt) r.qrPrintedAt = printedAt;
+      if (r.quickPrint === "waiting") r.quickPrint = "printed";
+    } else if (p.action === "setQuickPrint") {
+      if (p.id === r.id) r.quickPrint = p.value ? "waiting" : null;
     }
   }
   function overlayPending(r) {
@@ -2780,6 +2820,13 @@
       qrInsertedAt: r.qrInserted === undefined ? friendlyTime(localTasks[r.id] && localTasks[r.id].qr) : friendlyTime(r.qrInsertedAt),
       fobAttached: r.fobAttached === undefined ? !!(localTasks[r.id] && localTasks[r.id].fob) : !!r.fobAttached,
       fobAttachedAt: r.fobAttached === undefined ? friendlyTime(localTasks[r.id] && localTasks[r.id].fob) : friendlyTime(r.fobAttachedAt),
+      fobLabelled: r.fobLabelled === undefined ? !!(localTasks[r.id] && localTasks[r.id].foblabel) : !!r.fobLabelled,
+      fobLabelledAt: friendlyTime(r.fobLabelledAt), fobLabelledBy: r.fobLabelledBy || null,
+      fobGiven: r.fobGiven === undefined ? !!(localTasks[r.id] && localTasks[r.id].fobgiven) : !!r.fobGiven,
+      fobGivenAt: friendlyTime(r.fobGivenAt), fobGivenBy: r.fobGivenBy || null,
+      quickPrint: r.quickPrint || null,
+      gender: r.gender || null,
+      shirtsOrdered: r.shirtsOrdered || null,
       qrInsertedBy: r.qrInsertedBy || null,
       fobAttachedBy: r.fobAttachedBy || null,
       ticket: r.ticket || null,
@@ -2814,7 +2861,8 @@
   }
   var staffName = "";
   try { staffName = localStorage.getItem("qrCheckinStaffName") || ""; } catch (e) { staffName = ""; }
-  var STAFF_ROLES = ["Admin", "Security", "Other"];
+  var STAFF_ROLES = ["Admin", "Logistics", "Security", "Coordinator", "Other"];   // what people can ask for
+  var ROLE_SUPER = "Super Admin";   // only given by another Super Admin
   var staffRole = "";
   try { staffRole = localStorage.getItem("qrCheckinStaffRole") || ""; } catch (e) { staffRole = ""; }
   var myAccess = null;         // this phone, as the Sheet sees it: { status: Approved|Pending|Denied|Unregistered, role, name }
@@ -2824,7 +2872,7 @@
   var staffStatus = "";        // loading / error note for that list
 
   function roleClass(role) {
-    return role === "Admin" ? "pill-success" : role === "Security" ? "pill-critical" : "pill-neutral";
+    return role === "Admin" || role === ROLE_SUPER ? "pill-success" : role === "Security" ? "pill-critical" : role === "Logistics" ? "pill-warning" : role === "Coordinator" ? "pill-walkin" : "pill-neutral";
   }
 
   function deviceLabel() {
@@ -2836,9 +2884,12 @@
 
   // ---------- approvals ----------
   // A new phone signs up (name + the role it's asking for), then waits on this screen until an
-  // Admin approves it in Settings → People with access. It checks every 8 s and opens by itself.
+  // Super Admin approves it in Settings → People with access. It checks every 8 s and opens by itself.
   function isAccessError(e) { return e === "pending" || e === "denied" || e === "unregistered"; }
-  function isAdminHere() { return !!(myAccess && myAccess.status === "Approved" && myAccess.role === "Admin"); }
+  function isAdminHere() { return !!(myAccess && myAccess.status === "Approved" && (myAccess.role === "Admin" || myAccess.role === ROLE_SUPER)); }
+  // Who can approve people. A Sheet with no Super Admin yet lets its Admins do it, so nobody is locked out.
+  function haveSuperAdmin() { return (staffList || []).some(function (x) { return x.role === ROLE_SUPER && (x.status || "Approved") === "Approved"; }); }
+  function canApproveHere() { return isAdminHere() && (myAccess.role === ROLE_SUPER || (!!staffList && !haveSuperAdmin())); }
 
   function handleAccessBlocked(err) {
     backendBusy = false;
@@ -2873,8 +2924,8 @@
     bootEl("bootStatusText").textContent = "Checking every few seconds…";
     bootEl("bootError").hidden = false;
     bootEl("bootError").innerHTML = denied
-      ? '<strong>This phone doesn’t have access.</strong><br>An Admin has removed it. If that’s a mistake, ask an Admin to restore you in Settings → People with access.'
-      : '<strong>Waiting for approval</strong><br>Ask Noah or another Admin to open <em>Settings → People with access</em> and approve <strong>' + esc(staffName || "this phone") + '</strong>' +
+      ? '<strong>This phone doesn’t have access.</strong><br>A Super Admin has removed it. If that’s a mistake, ask a Super Admin to restore you in Settings → People with access.'
+      : '<strong>Waiting for approval</strong><br>Ask Noah or another Super Admin to open <em>Settings → People with access</em> and approve <strong>' + esc(staffName || "this phone") + '</strong>' +
         (staffRole ? ' (asked for ' + esc(staffRole) + ')' : '') + '. This opens by itself once you’re approved.';
     bootEl("bootActions").hidden = false;
     bootEl("bootRetryBtn").textContent = "Check now";
@@ -2935,6 +2986,8 @@
       return !!(s && (String(s.name || "").trim() || String(s.deviceId || "").trim()));
     });
     staffListAt = Date.now();
+    var mine = staffList.filter(function (x) { return x.deviceId === deviceId; })[0];
+    if (mine && myAccess && myAccess.status === "Approved" && mine.role) myAccess.role = mine.role;   // role changed while the app was open
   }
 
   // showErrors = the person just typed their name, so it counts as a change (and shows in the sync box).
@@ -3036,7 +3089,7 @@
     if (!nm || nm.saving) return;
     var name = nm.name.replace(/\s+/g, " ").trim();
     if (name.length < 2) { nm.error = "Type your name so the team knows who’s using this phone."; render(); focusNameInput(); return; }
-    if (STAFF_ROLES.indexOf(nm.role) === -1) { nm.error = "Choose who you are: Admin, Security or Other."; render(); return; }
+    if (STAFF_ROLES.indexOf(nm.role) === -1) { nm.error = "Choose your role."; render(); return; }
     staffRole = nm.role;
     try { localStorage.setItem("qrCheckinStaffRole", staffRole); } catch (e) { /* fine */ }
     var oldName = staffName;
@@ -3430,6 +3483,13 @@
       regDoneId: null,        // person whose on-the-day registration just landed, so the screen turns green
       regWatchId: null,       // the person we are waiting on; a background refresh can flip them to green too
       selected: new Set(),
+      printPage: null,        // Print tab: null = main list | "quick" = quick print list
+      quickSeen: {},          // people already offered (ticked) on the quick print page
+      mainSelected: null,     // the main list's ticks, put back when the quick print page closes
+      signup: null,           // draft while "Sign someone up" is open
+      regHere: null,          // draft of the registration form when staff fill it in
+      photoNote: null,        // { id, text, busy } under the person card after retaking a photo
+      peopleLimit: 200, peopleLimitKey: "",
       printToast: "",
       printBusy: false,
       printBatchCount: 200,   // duplex layout: how many selected people go in one PDF
@@ -3764,6 +3824,8 @@
   function selectTab(tabName) {
     stopCamera();
     stopRegPoll();
+    closeQuickPrint();
+    view.regHere = null;
     view.activeTab = tabName;
     view.screen = "tab";
     if (tabName === "other") view.otherPage = null;
@@ -3818,7 +3880,7 @@
     return { done: done, total: people.length };
   }
 
-  function backFromScanned() { stopRegPoll(); view.regDoneId = null; view.regWatchId = null; view.screen = "tab"; render(); }
+  function backFromScanned() { stopRegPoll(); view.regHere = null; view.photoNote = null; view.regDoneId = null; view.regWatchId = null; view.screen = "tab"; render(); }
 
   function pinBack() { view.activeTab = "people"; view.screen = "tab"; render(); }
 
@@ -3854,6 +3916,8 @@
   // ---------- People filters ----------
   // Single-choice groups ("any" = no filter), yes/no flags, and pick-lists (any of the ticked ones).
   var FILTER_CHOICES = {
+    gender: { label: "Male / female", opts: [["any", "All"], ["male", "Male"], ["female", "Female"]] },
+    stay: { label: "On-site / off-site", opts: [["any", "All"], ["on", "On-site"], ["off", "Off-site"]] },
     checkin: { label: "Check-in", opts: [["any", "All"], ["in", "Checked in"], ["out", "Not yet"]] },
     pickup: { label: "Airport pickup", opts: [["any", "All"], ["needs", "Needs pickup"], ["waiting", "Still to pick up"], ["done", "Picked up"]] },
     printed: { label: "Lanyard", opts: [["any", "All"], ["yes", "Printed"], ["no", "Not printed"]] }
@@ -3864,13 +3928,15 @@
   // walk-ins (blank card on the day) and the fob only counts for on-site people (they have a room).
   var FILTER_TODO = [
     ["noPack", "No pack", function (r) { return !r.packGiven; }],
-    ["noShirt", "No shirt", function (r) { return !r.shirtGiven; }],
-    ["noQr", "QR not in lanyard", function (r) { return needsLanyardPrep(r) && !r.qrInserted; }],
-    ["noFob", "Fob not attached", function (r) { return needsLanyardPrep(r) && isOnsite(r) && !r.fobAttached; }]
+    ["noFobGiven", "Fob not received", function (r) { return isOnsite(r) && !r.fobGiven; }],
+    ["noShirt", "Shirt not received", function (r) { return hasShirtOrder(r) && !r.shirtGiven; }],
+    ["noQr", "QR not attached", function (r) { return needsLanyardPrep(r) && !r.qrInserted; }],
+    ["noFob", "Fob not labelled", function (r) { return needsLanyardPrep(r) && isOnsite(r) && !r.fobLabelled; }]
   ];
+  var PEOPLE_STEP = 200;   // people drawn at a time in the People tab ("Load more" adds this many)
   function emptyPeopleFilters() {
-    return { checkin: "any", pickup: "any", printed: "any", lost: false, allergy: false, medical: false, dietary: false, walkin: false,
-      noPack: false, noShirt: false, noQr: false, noFob: false, teams: [], stakes: [], wards: [] };
+    return { gender: "any", stay: "any", checkin: "any", pickup: "any", printed: "any", lost: false, allergy: false, medical: false, dietary: false, walkin: false,
+      noPack: false, noFobGiven: false, noShirt: false, noQr: false, noFob: false, teams: [], stakes: [], wards: [] };
   }
   function activeFilterCount(f) {
     var n = 0;
@@ -3881,6 +3947,9 @@
     return n;
   }
   function matchesPeopleFilters(r, f) {
+    if (f.gender !== "any" && String(r.gender || "").trim().toLowerCase().charAt(0) !== f.gender.charAt(0)) return false;
+    if (f.stay === "on" && !isOnsite(r)) return false;
+    if (f.stay === "off" && isOnsite(r)) return false;
     if (f.checkin === "in" && !r.checkedIn) return false;
     if (f.checkin === "out" && r.checkedIn) return false;
     if (f.pickup === "needs" && !r.needsPickup) return false;
@@ -3958,7 +4027,7 @@
       '<div class="filter-panel-head"><span>Filters' + (n ? ' <span class="pill pill-sm pill-neutral">' + n + '</span>' : '') + '</span>' +
         (n ? '<button class="back-link" data-action="clearFilters" type="button">Clear all</button>' : '') +
         '<button class="filter-close" data-action="toggleFilterPanel" type="button" aria-label="Close filters"><span class="filter-close-x" aria-hidden="true">&times;</span><span class="filter-close-done">Done</span></button></div>' +
-      '<div class="filter-panel-body">' + seg("checkin") + todo + flags + seg("pickup") + seg("printed") + lists + '</div>' +
+      '<div class="filter-panel-body">' + seg("gender") + seg("stay") + seg("checkin") + todo + flags + seg("pickup") + seg("printed") + lists + '</div>' +
       '<div class="filter-panel-foot"><button class="btn btn-primary btn-block" data-action="toggleFilterPanel" type="button">Show ' + fmtNum(shownCount) + ' ' + (shownCount === 1 ? 'person' : 'people') + '</button></div>' +
     '</aside>';
   }
@@ -4151,6 +4220,282 @@
     var errEl = document.getElementById("manualError");
     if (!id) { if (errEl) errEl.textContent = "Enter the ID printed on the lanyard."; return; }
     considerScan(id, false);
+  }
+
+  // ---------- people without a lanyard (Other > No lanyard yet) ----------
+  function lanyardMissing() {
+    return state.registrants.filter(function (r) { return needsLanyardPrep(r) && !(r.qrPrinted && r.qrInserted); });
+  }
+
+  // ---------- taking a photo ----------
+  // Phones: opens the camera app. Computers: a webcam window with a Take photo button (or pick a file).
+  // done(dataUri) gets a small JPEG either way.
+  var camOverlay = null, camStream = null;
+  function closeCamOverlay() {
+    if (camStream) { camStream.getTracks().forEach(function (tr) { tr.stop(); }); camStream = null; }
+    if (camOverlay) { camOverlay.remove(); camOverlay = null; }
+  }
+  function shrinkToJpeg(source, w, h) {
+    var scale = Math.min(1, 900 / Math.max(w, h));
+    var c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(w * scale)); c.height = Math.max(1, Math.round(h * scale));
+    c.getContext("2d").drawImage(source, 0, 0, c.width, c.height);
+    var q = 0.82, uri = c.toDataURL("image/jpeg", q);
+    while (uri.length > 900000 && q > 0.4) { q -= 0.12; uri = c.toDataURL("image/jpeg", q); }
+    return uri;
+  }
+  function pickPhotoFile(useCamera, done, failed) {
+    var input = document.createElement("input");
+    input.type = "file"; input.accept = "image/*"; input.id = "photoPicker";
+    if (useCamera) input.setAttribute("capture", "environment");
+    input.style.cssText = "position:fixed;left:-99px;width:1px;height:1px;opacity:0";
+    var old = document.getElementById("photoPicker"); if (old) old.remove();
+    document.body.appendChild(input);
+    input.addEventListener("change", function () {
+      var file = input.files && input.files[0];
+      input.remove();
+      if (!file) return;
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () { var uri = shrinkToJpeg(img, img.naturalWidth, img.naturalHeight); URL.revokeObjectURL(url); done(uri); };
+      img.onerror = function () { URL.revokeObjectURL(url); (failed || function (m) { window.alert(m); })("Couldn’t read that photo. Try again."); };
+      img.src = url;
+    });
+    input.click();
+  }
+  function takePhoto(done) {
+    var touch = false;
+    try { touch = window.matchMedia("(pointer: coarse)").matches; } catch (e) { /* computer */ }
+    if (touch) { pickPhotoFile(true, done); return; }
+    closeCamOverlay();
+    var box = document.createElement("div");
+    camOverlay = box;
+    box.className = "cam-overlay";
+    box.innerHTML = '<div class="cam-box" role="dialog" aria-modal="true" aria-label="Take photo">' +
+      '<video autoplay muted playsinline></video><div class="field-error" id="camMsg"></div>' +
+      '<button class="btn btn-primary btn-block btn-lg" id="camShoot" type="button" disabled>Take photo</button>' +
+      '<div class="seg2"><button class="btn" id="camFile" type="button">Choose a photo file</button><button class="btn" id="camCancel" type="button">Cancel</button></div></div>';
+    document.querySelector(".app-shell").appendChild(box);
+    var video = box.querySelector("video"), msg = box.querySelector("#camMsg"), shoot = box.querySelector("#camShoot");
+    var finish = function (uri) { closeCamOverlay(); done(uri); };
+    box.querySelector("#camCancel").addEventListener("click", closeCamOverlay);
+    box.querySelector("#camFile").addEventListener("click", function () { pickPhotoFile(false, finish, function (m) { msg.textContent = m; }); });
+    shoot.addEventListener("click", function () { if (video.videoWidth) finish(shrinkToJpeg(video, video.videoWidth, video.videoHeight)); });
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { msg.textContent = "No camera here. Choose a photo file instead."; return; }
+    navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 960 } } }).then(function (stream) {
+      if (camOverlay !== box) { stream.getTracks().forEach(function (tr) { tr.stop(); }); return; }
+      camStream = stream; video.srcObject = stream;
+      video.addEventListener("loadeddata", function () { shoot.disabled = false; });
+    }).catch(function () { msg.textContent = "Couldn’t open the camera. Allow it in the browser, or choose a photo file."; });
+  }
+
+  function retakePhoto(id) {
+    takePhoto(function (uri) {
+      var r = byId(state.registrants, id);
+      if (!r) return;
+      var prev = { photo: r.photo, photoOrig: r.photoOrig, photoBig: r.photoBig };
+      r.photo = uri; r.photoOrig = null; r.photoBig = null;
+      view.photoNote = { id: id, text: "Saving the new photo…", busy: !!BACKEND_URL };
+      if (!BACKEND_URL) view.photoNote.text = "New photo saved on this device.";
+      render();
+      if (!BACKEND_URL) return;
+      var undo = function (why) {
+        var cur = liveRegistrant(id, r);
+        cur.photo = prev.photo; cur.photoOrig = prev.photoOrig; cur.photoBig = prev.photoBig;
+        view.photoNote = { id: id, text: "The new photo wasn’t saved — " + friendlyErr(why) + " Take it again." };
+        render();
+      };
+      apiPost({ action: "setPhoto", id: id, photo: uri }).then(function (res) {
+        if (!res || !res.ok) { undo(res && res.error); return; }
+        var cur = liveRegistrant(id, r);
+        if (res.registrant) { cur.photoOrig = res.registrant.photo; adoptServerRegistrant(cur, res.registrant); }
+        view.photoNote = { id: id, text: "New photo saved." + (cur.qrPrinted && cur.quickPrint !== "waiting" ? " Their printed lanyard still has the old one: tap Send to quick print for a new lanyard." : "") };
+        render();
+      }).catch(undo);
+    });
+  }
+
+  // ---------- quick print list ----------
+  // A running list shared by every phone (Quick Print column). People are added from their own page,
+  // printed from Print > Quick print list, then move to its "Printed" part until someone removes them.
+  function quickWaiting() { return state.registrants.filter(function (r) { return r.quickPrint === "waiting"; }); }
+  function setQuickPrint(id, on) {
+    var r = byId(state.registrants, id);
+    if (!r) return;
+    var before = r.quickPrint;
+    r.quickPrint = on ? "waiting" : null;
+    delete view.quickSeen[id];
+    if (!on && view.printPage === "quick") view.selected.delete(id);
+    renderKeepingScroll();
+    if (!BACKEND_URL) return;
+    apiPost({ action: "setQuickPrint", id: id, value: !!on }).then(function (res) {
+      if (res && res.superseded) return;
+      var cur = liveRegistrant(id, r);
+      if (res && res.ok) { if (res.registrant) adoptServerRegistrant(cur, res.registrant); }
+      else { cur.quickPrint = before; setConnStatus("Couldn’t change the quick print list — " + friendlyErr(res && res.error), false); }
+      if (!viewBlocksRefreshRender()) renderKeepingScroll();
+    }).catch(function () { /* the queue retries this */ });
+  }
+  function openQuickPrint() {
+    if (view.printBusy) return;
+    view.mainSelected = view.selected;
+    view.selected = new Set();
+    view.quickSeen = {};
+    view.printPage = "quick";
+    view.printToast = "";
+    render();
+  }
+  function closeQuickPrint() {
+    if (view.printPage !== "quick" || view.printBusy) return;
+    view.printPage = null;
+    view.selected = view.mainSelected || new Set();
+    view.mainSelected = null;
+    view.printToast = "";
+  }
+  function renderQuickPrint(el, caption) {
+    caption.textContent = "People sent here from their own page. Prints on any printer, one side of the paper.";
+    var waiting = quickWaiting();
+    var printed = state.registrants.filter(function (r) { return r.quickPrint === "printed"; });
+    // Anyone new on the list starts ticked; untick someone to leave them for later.
+    waiting.forEach(function (r) { if (!view.quickSeen[r.id]) { view.quickSeen[r.id] = true; view.selected.add(r.id); } });
+    Array.from(view.selected).forEach(function (id) { var r = byId(state.registrants, id); if (!r || r.quickPrint !== "waiting") view.selected.delete(id); });
+    var text = function (r) {
+      return '<span class="print-row-text"><span class="print-row-name">' + esc(r.name) + '</span><span class="print-row-ward">' + esc(r.id) + ' &middot; ' + (isOnsite(r) ? 'On-site' : 'Off-site') + (r.photo ? '' : ' &middot; no photo') + '</span></span>';
+    };
+    var btn = function (r, on, label) { return '<button class="btn btn-sm" data-action="quickPrint" data-on="' + on + '" data-id="' + esc(r.id) + '" type="button">' + label + '</button>'; };
+    var n = view.selected.size;
+    el.innerHTML =
+      '<div class="screen-head-row"><h2 class="screen-title">Quick print list</h2><button class="back-link" data-action="closeQuickPrint" type="button">&larr; All lanyards</button></div>' +
+      (view.printToast ? '<div class="toast">' + esc(view.printToast) + '</div>' : '') +
+      '<div class="print-layout"><div class="print-col">' +
+        '<div data-pscope="quick">' + presetPanelHtml("quick", n) + '</div>' +
+        '<p class="screen-sub" style="margin:0">QR side on the left, back of the lanyard on the right. Cut it out, fold it down the middle and slide it in the holder.</p>' +
+        '<div class="task-head"><span>Waiting to print</span><span class="mono">' + waiting.length + '</span></div>' +
+        (waiting.length ? waiting.map(function (r) {
+          return '<div class="quick-row"><label><input type="checkbox" data-action="toggleSelect" data-id="' + esc(r.id) + '"' + (view.selected.has(r.id) ? ' checked' : '') + '>' + text(r) + '</label>' + btn(r, 0, 'Remove') + '</div>';
+        }).join("") : '<div class="empty-note">Nobody waiting. Open a person and tap &ldquo;Send to quick print&rdquo;.</div>') +
+        '<button class="btn btn-primary btn-block btn-lg" data-action="generatePrint" type="button"' + (n && !view.printBusy ? '' : ' disabled') + '>' + (view.printBusy ? 'Loading photos…' : 'Print ' + n + (n === 1 ? ' lanyard' : ' lanyards')) + '</button>' +
+        (printed.length ? '<div class="task-head"><span>Printed</span><span class="mono">' + printed.length + '</span></div>' + printed.map(function (r) {
+          return '<div class="quick-row">' + text(r) + btn(r, 1, 'Print again') + btn(r, 0, 'Remove') + '</div>';
+        }).join("") : '') +
+      '</div>' +
+      '<div class="print-preview-col" aria-label="Print preview"><div class="print-preview-head"><strong>Preview</strong><span id="printPreviewInfo"></span></div><div class="print-preview-frame" id="printPreview"></div></div>' +
+      '</div>';
+    if (isWide()) renderPrintPreview();
+  }
+
+  // ---------- sign someone up at the desk ----------
+  // Step 1 adds them to the Sheet with a new QR ID. Step 2 is the normal registration form: on their
+  // own phone (the QR on the next screen) or filled in here by staff.
+  function openSignup() {
+    view.screen = "signup";
+    view.signup = { firstName: "", lastName: "", gender: "", ticket: "", ward: "", team: "", error: "", saving: false, dupe: null };
+    render();
+    var n = document.querySelector("[data-draft=firstName]"); if (n) n.focus();
+  }
+  // Keeps what's typed in a form in its view draft, so a redraw doesn't lose it.
+  function bindDraft(name) {
+    var d = view[name];
+    if (!d) return;
+    document.querySelectorAll("[data-draft]").forEach(function (f) {
+      f.addEventListener("input", function () { d[f.getAttribute("data-draft")] = f.value; });
+      f.addEventListener("change", function () { d[f.getAttribute("data-draft")] = f.value; });
+    });
+  }
+  function draftField(d, key, label, attrs, optional) {
+    return '<label><span>' + label + (optional ? ' <span style="color:var(--muted);font-weight:400">(optional)</span>' : '') + '</span>' +
+      '<input class="text-input" data-draft="' + key + '" autocomplete="off" value="' + esc(d[key]) + '" ' + (attrs || 'type="text" maxlength="60" autocapitalize="words"') + '></label>';
+  }
+  function renderSignup(el, caption) {
+    caption.textContent = "For someone who isn’t on the list yet.";
+    var d = view.signup;
+    var pick = function (key, value) {
+      return '<button class="btn' + (d[key] === value ? ' is-on' : '') + '" data-action="signupPick" data-key="' + key + '" data-value="' + value + '" type="button" aria-pressed="' + (d[key] === value) + '">' + value + '</button>';
+    };
+    var teams = ["Blue", "Red", "Green", "Yellow"].map(function (t) {
+      return '<option value="' + t + '"' + (d.team === t ? ' selected' : '') + '>' + t + ' (' + state.registrants.filter(function (r) { return r.team === t; }).length + ' people)</option>';
+    }).join("");
+    var dis = d.saving ? ' disabled' : '';
+    var dupe = "";
+    if (d.dupe) {
+      dupe = '<div class="already-warn" role="alert"><strong>' + esc(d.dupe.name) + ' is already on the Sheet' + (d.dupe.id ? ' (' + esc(d.dupe.id) + ')' : '') + '</strong>' +
+        '<span>' + (d.dupe.id ? 'Open them instead, unless this is a different person with the same name.' : 'They’re on row ' + d.dupe.row + ' but were never given a QR ID, so they don’t show in the app.') + '</span>' +
+        '<div class="seg2" style="margin-top:8px">' +
+          (d.dupe.id ? (byId(state.registrants, d.dupe.id) ? '<button class="btn btn-yes" data-action="scan" data-id="' + esc(d.dupe.id) + '" type="button">Open them</button>' : '<span>Their ticket is marked cancelled or no ticket on the Sheet.</span>')
+            : '<button class="btn btn-yes" data-action="signupGo" data-mode="' + d.dupe.mode + '" data-row="' + d.dupe.row + '" type="button"' + dis + '>Give them a QR ID</button>') +
+          '<button class="btn" data-action="signupGo" data-mode="' + d.dupe.mode + '" data-force="1" type="button"' + dis + '>Different person, add</button>' +
+        '</div></div>';
+    }
+    el.innerHTML =
+      '<button class="back-link" data-action="cancelSignup" type="button">&larr; Cancel</button>' +
+      '<h2 class="screen-title">Sign someone up</h2>' +
+      '<div class="card signup-form">' +
+        draftField(d, "firstName", "First name") + draftField(d, "lastName", "Last name") +
+        '<div class="seg2">' + pick("gender", "Male") + pick("gender", "Female") + '</div>' +
+        '<div class="seg2">' + pick("ticket", "On-site") + pick("ticket", "Off-site") + '</div>' +
+        draftField(d, "ward", "Ward", "", true) +
+        '<label><span>Team <span style="color:var(--muted);font-weight:400">(optional)</span></span><select class="text-input" data-draft="team"><option value="">No team yet</option>' + teams + '</select></label>' +
+        dupe + (d.error ? '<div class="field-error">' + esc(d.error) + '</div>' : '') +
+        '<button class="btn btn-primary btn-block btn-lg" data-action="signupGo" data-mode="here" type="button"' + dis + '>' + (d.saving ? 'Adding them…' : 'Next: fill in the form here') + '</button>' +
+        '<button class="btn btn-block btn-lg" data-action="signupGo" data-mode="phone" type="button"' + dis + '>Next: show a QR for their phone</button>' +
+      '</div>';
+    bindDraft("signup");
+  }
+  function saveSignup(mode, row, force) {
+    var d = view.signup;
+    if (!d || d.saving) return;
+    d.error = "";
+    if (!d.firstName.trim() || !d.lastName.trim()) d.error = "Type their first and last name.";
+    else if (!d.gender || !d.ticket) d.error = "Choose male or female, and on-site or off-site.";
+    else if (!BACKEND_URL) d.error = "Connect to the Sheet first (Settings).";
+    if (d.error) { render(); return; }
+    d.saving = true; render();
+    apiPost({ action: "addPerson", firstName: d.firstName, lastName: d.lastName, gender: d.gender, ticket: d.ticket, ward: d.ward, team: d.team, force: !!force, useRow: row ? Number(row) : 0 }).then(function (res) {
+      d.saving = false;
+      if (res && res.ok && res.registrant) {
+        var r = mapServerRegistrant(res.registrant);
+        if (!byId(state.registrants, r.id)) state.registrants.push(r);
+        view.signup = null;
+        scan(r.id);
+        if (mode === "here" && needsSelfReg(byId(state.registrants, r.id))) { view.regHere = newRegHere(r.id); render(); }
+        return;
+      }
+      if (res && res.error === "exists") d.dupe = { id: res.id, row: res.row, name: res.name, mode: mode };
+      else d.error = "Couldn’t add them — " + friendlyErr(res && res.error);
+      render();
+    }).catch(function (err) { d.saving = false; d.error = "Couldn’t add them — " + friendlyErr(err) + " Check your connection and try again."; render(); });
+  }
+
+  // The registration form, filled in by staff on this device.
+  function newRegHere(id) { return { id: id, mobile: "", emergencyName: "", emergencyPhone: "", allergies: "", medical: "", photo: "", error: "", saving: false }; }
+  function regHereHtml() {
+    var d = view.regHere, tel = 'type="tel" inputmode="tel" maxlength="40"';
+    return '<div class="card signup-form">' +
+      draftField(d, "mobile", "Mobile number", tel) +
+      draftField(d, "emergencyName", "Emergency contact name", 'type="text" maxlength="80" autocapitalize="words"') +
+      draftField(d, "emergencyPhone", "Emergency contact phone", tel) +
+      draftField(d, "allergies", "Allergies / dietary needs", 'type="text" maxlength="500"', true) +
+      draftField(d, "medical", "Medical info", 'type="text" maxlength="800"', true) +
+      '<div class="signup-photo">' + (d.photo ? '<img src="' + d.photo + '" alt="New photo">' : '') +
+        '<button class="btn" data-action="regHerePhoto" type="button">&#128247; ' + (d.photo ? 'Retake photo' : 'Take photo') + '</button>' +
+        (d.photo ? '' : '<span class="task-meta">Without one, the lanyard prints with their initials.</span>') + '</div>' +
+      (d.error ? '<div class="field-error">' + esc(d.error) + '</div>' : '') +
+      '<button class="btn btn-primary btn-block btn-lg" data-action="regHereSave" type="button"' + (d.saving ? ' disabled' : '') + '>' + (d.saving ? 'Saving…' : 'Sign them up') + '</button>' +
+      '<button class="btn btn-block" data-action="regHereCancel" type="button">Show the QR for their phone instead</button>' +
+    '</div>';
+  }
+  function saveRegHere() {
+    var d = view.regHere;
+    if (!d || d.saving) return;
+    d.error = ""; d.saving = true; render();
+    apiPost({ action: "staffRegister", id: d.id, mobile: d.mobile, emergencyName: d.emergencyName, emergencyPhone: d.emergencyPhone, allergies: d.allergies, medical: d.medical, photo: d.photo }).then(function (res) {
+      d.saving = false;
+      if (!res || !res.ok) { d.error = String((res && res.error) || "") === "busy" ? "The Sheet is busy. Try again in a moment." : ((res && res.error) || "Couldn’t save. Try again."); render(); return; }
+      var r = byId(state.registrants, d.id);
+      if (r && d.photo) { r.photo = d.photo; r.photoOrig = res.registrant.photo; }
+      if (r) adoptServerRegistrant(r, res.registrant);
+      view.regHere = null; view.regDoneId = d.id; stopRegPoll();
+      render();
+    }).catch(function (err) { d.saving = false; d.error = "Couldn’t save — " + friendlyErr(err); render(); });
   }
 
   // ---------- walk-in sign-up ----------
@@ -4500,6 +4845,7 @@
     view.regDoneId = null;
     view.screen = "scanned";
     view.registrantId = registrantId;
+    view.regHere = null; view.photoNote = null;
     var who = byId(state.registrants, registrantId);
     view.regWatchId = needsSelfReg(who) ? registrantId : null;
     view.scanWarn = fromScanner && who && who.checkedIn && !needsSelfReg(who) ? registrantId : null;
@@ -4630,7 +4976,7 @@
       '<button class="back-link" data-action="backFromScanned" type="button">&larr; Back</button>' +
       '<div class="reg-banner is-missing" role="alert">' +
         '<strong>Never registered: missing info</strong>' +
-        '<span>' + esc(r.name) + ' has a lanyard (' + esc(r.id) + ') but never filled in the form. Don’t check them in until this turns green.</span>' +
+        '<span>' + esc(r.name) + ' (' + esc(r.id) + ') hasn’t filled in the form. Don’t check them in until this turns green.</span>' +
       '</div>' +
       '<div class="card">' +
         '<div class="id-row">' +
@@ -4642,7 +4988,9 @@
         '</div>' +
         '<div class="id-code mono">Scanned ID ' + esc(r.id) + '</div>' +
       '</div>' +
-      qr;
+      (view.regHere && view.regHere.id === r.id ? regHereHtml() :
+        '<button class="btn btn-primary btn-block btn-lg" data-action="regHere" type="button">Fill it in here instead</button>' + qr);
+    bindDraft("regHere");
     var box = document.getElementById("regQrBox");
     if (box && link.url) box.appendChild(makeQrCanvas(link.url, 320, "L"));
   }
@@ -4781,7 +5129,7 @@
     var rows = tasks.map(function (t) {
       var on = !!r[t.field];
       var meta = on ? "Done" + (r[t.atField] ? " " + esc(r[t.atField]) : "") + (r[t.field + "By"] ? " by " + esc(r[t.field + "By"]) : "") : "Not yet";
-      if (t.key === "fob" && r.room) meta = esc((r.college ? r.college + " " : "") + "room " + r.room) + " &middot; " + meta;
+      if (t.key === "foblabel" && r.room) meta = esc((r.college ? r.college + " " : "") + "room " + r.room) + " &middot; " + meta;
       return '<div class="task-row' + (on ? ' is-done' : '') + '">' +
         '<div class="task-text"><span class="task-name">' + esc(t.label) + '</span><span class="task-meta">' + meta + '</span></div>' +
         '<button class="pickup-check' + (on ? ' is-checked' : '') + '" data-action="toggleLanyard" data-id="' + esc(r.id) + '" data-task="' + t.key + '" type="button" role="checkbox" aria-checked="' + (on ? 'true' : 'false') + '" aria-label="' + esc(t.label) + ' for ' + esc(r.name) + '">&#10003;</button>' +
@@ -4800,7 +5148,7 @@
     var t = findTask(c.task);
     if (!r || !t) { render(); return; }
     var forCheckin = isCheckinTask(t.key);
-    var wasAllDone = CHECKIN_TASKS.every(function (x) { return r[x.field]; });
+    var wasAllDone = checkinAllDone(r);
     r[t.field] = c.next;
     r[t.atField] = c.next ? nowTime() : null;
     r[t.field + "By"] = c.next ? (staffName || null) : null;
@@ -4809,7 +5157,8 @@
     saveLocalTasks();
 
     // Someone counts as checked in once every item on the list is done.
-    var allDone = CHECKIN_TASKS.every(function (x) { return r[x.field]; });
+    if (t.key === "qr" && c.next && !r.qrPrinted) { r.qrPrinted = true; r.qrPrintedAt = nowTime(); }
+    var allDone = checkinAllDone(r);
     var checkInChange = null;
     if (!forCheckin) { /* lanyard prep: no check-in change */ }
     else if (allDone && !r.checkedIn) { r.checkedIn = true; r.checkedInAt = nowTime(); r.checkedInBy = staffName || null; checkInChange = "checkin"; }
@@ -4903,14 +5252,10 @@
     var target = (local && local.id && byId(state.registrants, local.id)) || local;
     if (!target) return;
     var keepDetails = target.details;
-    var keepPhoto = target.photo && String(target.photo).indexOf("data:") === 0 ? target.photo : null;
-    var keepBig = target.photoBig;
-    var keepOrig = target.photoOrig;
     var mapped = mapServerRegistrant(raw);
     if (keepDetails && !mapped.details) mapped.details = keepDetails;
-    if (keepPhoto) mapped.photo = keepPhoto;
-    if (keepBig) mapped.photoBig = keepBig;
-    if (keepOrig) mapped.photoOrig = keepOrig;
+    mapped.photoBig = null; mapped.photoOrig = null;
+    keepLocalPhoto(target, mapped);
     Object.assign(target, mapped);
   }
 
@@ -4922,7 +5267,7 @@
     } else if (p.action === "markPrinted") {
       (p.ids || []).forEach(function (id) {
         var rr = byId(state.registrants, id);
-        if (rr) { rr.qrPrinted = true; if (!rr.qrPrintedAt) rr.qrPrintedAt = nowTime(); rr.needsReprint = false; }
+        if (rr) { rr.qrPrinted = true; if (!rr.qrPrintedAt) rr.qrPrintedAt = nowTime(); rr.needsReprint = false; if (rr.quickPrint === "waiting") rr.quickPrint = "printed"; }
       });
     }
     setConnStatus("Connected — live off the Sheet", true);
@@ -4983,9 +5328,22 @@
         r.pickedUp ? 1 : 0, r.pickedUpAt || "", r.qrPrinted ? 1 : 0,
         r.college || "", r.room || "", r.shirtSize || "", r.shirtColour || "", r.shirtPaid || "",
         r.walkin ? 1 : 0, r.needsPickup ? 1 : 0, r.pickupTime || "",
-        r.formDone === false ? 0 : 1, r.needsReprint ? 1 : 0, r.photo ? 1 : 0);
+        r.formDone === false ? 0 : 1, r.needsReprint ? 1 : 0, r.photoOrig || (r.photo ? String(r.photo).slice(0, 120) : ""),
+        r.qrInserted ? 1 : 0, r.fobLabelled ? 1 : 0, r.fobGiven ? 1 : 0, r.quickPrint || "", r.shirtsOrdered || "");
     }
     return parts.join("\u0001");
+  }
+
+  // Photos loaded through the Sheet (or just taken) live on this phone as data: copies. Keep that copy
+  // only while the Sheet still points at the same photo, so a retake on another phone shows up here.
+  function keepLocalPhoto(old, mapped) {
+    var oldUrl = old.photoOrig || (String(old.photo || "").indexOf("data:") === 0 ? null : old.photo);
+    if (oldUrl && mapped.photo && oldUrl !== mapped.photo) { delete photoRetried[mapped.id]; return; }
+    if (old.photoBig) mapped.photoBig = old.photoBig;
+    if (String(old.photo || "").indexOf("data:") === 0) {
+      mapped.photoOrig = old.photoOrig || mapped.photo || null;
+      mapped.photo = old.photo;
+    } else if (old.photoOrig) mapped.photoOrig = old.photoOrig;
   }
 
   function applyPeopleSnapshot(data) {
@@ -4996,9 +5354,7 @@
       var old = prev[mapped.id];
       if (!old) return mapped;
       if (old.details && !mapped.details) mapped.details = old.details;
-      if (old.photo && String(old.photo).indexOf("data:") === 0) mapped.photo = old.photo;
-      if (old.photoBig) mapped.photoBig = old.photoBig;
-      if (old.photoOrig) mapped.photoOrig = old.photoOrig;
+      keepLocalPhoto(old, mapped);
       return mapped;
     });
     mergeLocalWalkins();
@@ -5009,7 +5365,7 @@
   function viewBlocksRefreshRender() {
     if (!view) return true;
     if (view.confirm || view.nameModal || view.problemModal || view.photoView) return true;
-    if (view.screen === "camera" || view.screen === "walkin" || view.screen === "pin") return true;
+    if (view.screen === "camera" || view.screen === "walkin" || view.screen === "signup" || view.screen === "pin" || view.regHere || camOverlay) return true;
     var active = document.activeElement;
     if (active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) return true;
     return false;
@@ -5312,11 +5668,14 @@
   // (Other > Walk-ins > Print blank cards). Saved layouts are shared; the choice and edits are not.
   var PSCOPE = {
     lanyard: { storeKey: "qrCheckinPrintActive", def: "holder", id: null, st: null, edit: false },
+    quick:   { storeKey: "qrCheckinQuickPrintActive", def: "holder1", id: null, st: null, edit: false },   // Print > Quick print list
     walkin:  { storeKey: "qrCheckinWalkinPrintActive", def: "walkin4", id: null, st: null, edit: false }
   };
   // which layout (lanyard / walkin) a clicked control belongs to
   function pscopeOf(el) { var box = el && el.closest ? el.closest("[data-pscope]") : null; return box ? box.getAttribute("data-pscope") : "lanyard"; }
-  function scopeOf(name) { return PSCOPE[name === "walkin" ? "walkin" : "lanyard"]; }
+  function scopeOf(name) { return PSCOPE[name === "walkin" || name === "quick" ? name : "lanyard"]; }
+  // The layout the Print tab is using right now: the main list and the quick print list each have their own.
+  function curPrint() { return view.printPage === "quick" ? PSCOPE.quick : PSCOPE.lanyard; }
 
   function allPresets() { return BUILTIN_PRESETS.concat(customPresets); }
   function findPreset(id) { var a = allPresets(); for (var i = 0; i < a.length; i++) { if (a[i].id === id) return a[i]; } return null; }
@@ -5473,7 +5832,7 @@
     var toggle = function (f, label) {
       return '<label class="preset-toggle"><input type="checkbox" data-pfield="' + f + '"' + (st[f] ? ' checked' : '') + '>' + label + '</label>';
     };
-    var keepOpen = scope === "lanyard" && isWide();   // laptop: options stay open next to the preview
+    var keepOpen = scope !== "walkin" && isWide();   // laptop: options stay open next to the preview
     var edit = (sc.edit || keepOpen)
       ? '<div class="preset-edit">' +
           (isHolderSt(st) ? '<div class="preset-summary">Fixed size to fit the lanyard holders. The back shows photo, room, temple and allergies.' + (isOneSidedSt(st) ? ' Front and back print side by side on one side of the page.' : '') + '</div>' : '<div class="preset-grid">' +
@@ -5635,10 +5994,10 @@
         (info.rough ? " (photo size is still a guess)." : ".");
     }
     var job = duplexJob(ids);
-    var sheets = Math.ceil(job.ids.length / peoplePerSheet(PSCOPE.lanyard.st)) || 0;
-    var nPages = sheets * pagesPerSheet(PSCOPE.lanyard.st);
+    var sheets = Math.ceil(job.ids.length / peoplePerSheet(curPrint().st)) || 0;
+    var nPages = sheets * pagesPerSheet(curPrint().st);
     var text = "This PDF: " + job.ids.length + " of " + ids.length + " selected · " +
-      (isOneSidedSt(PSCOPE.lanyard.st) ? nPages + (nPages === 1 ? " page" : " pages") : sheets + (sheets === 1 ? " sheet" : " sheets") + " (" + nPages + " pages)") + " · about " +
+      (isOneSidedSt(curPrint().st) ? nPages + (nPages === 1 ? " page" : " pages") : sheets + (sheets === 1 ? " sheet" : " sheets") + " (" + nPages + " pages)") + " · about " +
       formatMb(job.ids.length * info.each) + ". Officeworks allows 50MB.";
     if (job.capped) text += " Kept to " + job.ids.length + " so the file stays under the limit.";
     if (ids.length > job.ids.length) text += " Whoever is left stays selected for the next batch.";
@@ -5736,16 +6095,21 @@
         img3.src = src;
       });
     };
+    // Last resort: the small copy already on this phone (e.g. a photo taken a moment ago).
+    var localCopy = function () {
+      if (url !== r.photo && String(r.photo || "").indexOf("data:") === 0) tryUrl(r.photo, function () { done(null); });
+      else done(null);
+    };
     var viaSheet = function () {
       // Same photo read the full-screen viewer already uses. Not called unless this phone is connected.
-      if (!BACKEND_URL || !r.id) { done(null); return; }
+      if (!BACKEND_URL || !r.id) { localCopy(); return; }
       fetch(apiBase() + "action=photo&size=full&id=" + encodeURIComponent(r.id))
         .then(function (x) { return x.json(); })
         .then(function (d) {
-          if (d && d.ok && d.dataUri) tryUrl(d.dataUri, function () { done(null); });
-          else done(null);
+          if (d && d.ok && d.dataUri) tryUrl(d.dataUri, localCopy);
+          else localCopy();
         })
-        .catch(function () { done(null); });
+        .catch(localCopy);
     };
     var start = big || (url.indexOf("data:") === 0 ? url : "");
     tryUrl(start, function () {
@@ -6420,7 +6784,7 @@
     var token = ++duplexPreviewToken;
     prepareDuplexPhotos(ids, st, function () {
       if (token !== duplexPreviewToken) return;
-      if (view.screen === "tab" && view.activeTab === "print" && PSCOPE.lanyard.st.duplex) {
+      if (view.screen === "tab" && view.activeTab === "print" && curPrint().st.duplex) {
         setTimeout(function () { if (!renderPrintPreview.busy) renderPrintPreview(); }, 0);
       }
     });
@@ -6433,7 +6797,7 @@
     try {
     var frame = document.getElementById("printPreview");
     if (!frame) return;
-    var st = PSCOPE.lanyard.st, g = gridFor(st);
+    var st = curPrint().st, g = gridFor(st);
     var perSheet = st.duplex ? peoplePerSheet(st) : g.perPage;
     var pick = previewPeople(perSheet);
     var ids = pick.ids.slice(0, perSheet);
@@ -6478,7 +6842,7 @@
 
   function finishPrint(ids) {
     lastPrintedBatch = ids.slice();
-    var keepRest = !!(PSCOPE.lanyard.st.duplex && view.selected.size > ids.length);
+    var keepRest = !!(curPrint().st.duplex && view.selected.size > ids.length);
     ids.forEach(function (id) { view.selected.delete(id); });
     if (!keepRest) view.selected = new Set();
     var remaining = view.selected.size;
@@ -6489,7 +6853,7 @@
     printPhotosMissing = 0;
     view.printBusy = false;
     document.body.classList.add("printing");
-    if (PSCOPE.lanyard.st.fold || PSCOPE.lanyard.st.duplex) {
+    if (curPrint().st.fold || curPrint().st.duplex) {
       var doneMsg = view.printToast;
       whenPrintPhotosReady(function () { view.printToast = doneMsg; window.print(); });
       return;
@@ -6505,7 +6869,7 @@
           var stamp = nowTime();
           ids.forEach(function (id) {
             var r = byId(state.registrants, id);
-            if (r) { r.qrPrinted = true; r.qrPrintedAt = stamp; r.needsReprint = false; }
+            if (r) { r.qrPrinted = true; r.qrPrintedAt = stamp; r.needsReprint = false; if (r.quickPrint === "waiting") r.quickPrint = "printed"; }
           });
           setConnStatus("Connected — live off the Sheet", true);
         } else {
@@ -6517,7 +6881,7 @@
     }
     ids.forEach(function (id) {
       var r = byId(state.registrants, id);
-      if (r) { r.qrPrinted = true; r.qrPrintedAt = nowTime(); r.needsReprint = false; }
+      if (r) { r.qrPrinted = true; r.qrPrintedAt = nowTime(); r.needsReprint = false; if (r.quickPrint === "waiting") r.quickPrint = "printed"; }
     });
     finishPrint(ids);
   }
@@ -6525,7 +6889,7 @@
   function generateAndPrint() {
     var ids = Array.from(view.selected);
     if (!ids.length || view.printBusy) return;
-    var st = PSCOPE.lanyard.st;
+    var st = curPrint().st;
     if (st.duplex) {
       ids = duplexJob(ids).ids;
       if (!ids.length) return;
@@ -6552,7 +6916,7 @@
     markPrintedThen(ids);
   }
   function retryMissingPhotos(c) {
-    var st = PSCOPE.lanyard.st;
+    var st = curPrint().st;
     missingPrintPhotos(c.ids).forEach(function (r) { delete printPhotoCache[photoCacheKey(r)]; });
     view.confirm = null;
     view.printToast = "Loading photos\u2026";
@@ -6561,7 +6925,7 @@
   }
   function printWithMissingPhotos(c) {
     printPhotosMissing = c.names.length;
-    renderPrintCards(c.ids, PSCOPE.lanyard.st);
+    renderPrintCards(c.ids, curPrint().st);
     markPrintedThen(c.ids);
   }
 
@@ -6602,19 +6966,21 @@
         r.checkedIn = false; r.checkedInAt = null; r.checkedInBy = null;
         r.packGiven = false; r.packGivenAt = null; r.packGivenBy = null;
         r.shirtGiven = false; r.shirtGivenAt = null; r.shirtGivenBy = null;
+        r.fobGiven = false; r.fobGivenAt = null; r.fobGivenBy = null;
         r.pickedUp = false; r.pickedUpAt = null; r.pickedUpBy = null;
       });
       localTasks = {}; saveLocalTasks();
       localPicked = {}; saveLocalPicked();
     };
     var summary = function (n) {
-      return "Reset done \u2014 " + n.checkedIn + " check-in" + (n.checkedIn === 1 ? "" : "s") + ", " + n.pack + " pack" + (n.pack === 1 ? "" : "s") + ", " +
+      return "Reset done \u2014 " + n.checkedIn + " check-in" + (n.checkedIn === 1 ? "" : "s") + ", " + n.pack + " pack" + (n.pack === 1 ? "" : "s") + ", " + (n.fob || 0) + " fob" + (n.fob === 1 ? "" : "s") + ", " +
         n.shirt + " shirt" + (n.shirt === 1 ? "" : "s") + " and " + n.pickedUp + " airport pickup" + (n.pickedUp === 1 ? "" : "s") + " cleared.";
     };
     var before = {
       checkedIn: state.registrants.filter(function (r) { return r.checkedIn; }).length,
       pack: state.registrants.filter(function (r) { return r.packGiven; }).length,
       shirt: state.registrants.filter(function (r) { return r.shirtGiven; }).length,
+      fob: state.registrants.filter(function (r) { return r.fobGiven; }).length,
       pickedUp: state.registrants.filter(function (r) { return r.pickedUp; }).length
     };
     if (!BACKEND_URL) { applyLocal(); view.resetNote = summary(before); render(); return; }
@@ -6755,7 +7121,7 @@
     }
     var byNameSort = function (a, b) { return String(a.name).localeCompare(String(b.name)); };
     var approvedStaff = staffList.filter(function (x) { return !x.status || x.status === "Approved"; });
-    var waiting = isAdminHere() ? pendingStaff().length : 0;
+    var waiting = canApproveHere() ? pendingStaff().length : 0;
     var waitNote = waiting ? '<button class="approval-note" data-action="reviewApprovals" type="button"><strong>' + waiting + ' waiting for approval</strong><span>Review in Settings &rarr;</span></button>' : '';
     var online = approvedStaff.filter(isStaffOnline).sort(function (a, b) { return (staffAgoSec(a) - staffAgoSec(b)) || byNameSort(a, b); });
     var offline = approvedStaff.filter(function (s) { return !isStaffOnline(s); }).sort(function (a, b) {
@@ -6880,8 +7246,8 @@
             '<div class="capacity-track"><div class="capacity-fill" style="width:' + lanyardPct + '%"></div></div>' +
             '<span class="capacity-label mono">' + lanyardPct + '%</span>' +
           '</div>' +
-          '<div class="id-print-note" style="margin-top:6px">QR code in, plus the room fob for on-site people' +
-            (lanyardQrOnly ? ' &middot; ' + lanyardQrOnly + ' still need a fob' : '') + '</div>' +
+          '<div class="id-print-note" style="margin-top:6px">QR code printed and attached, plus the fob labelled for on-site people' +
+            (lanyardQrOnly ? ' &middot; ' + lanyardQrOnly + ' only need their fob labelled' : '') + '</div>' +
         '</div>' +
         liveFeedHtml() +
         teamBreakdown +
@@ -6912,6 +7278,14 @@
         el.innerHTML =
           '<h2 class="screen-title">Other</h2>' +
           '<div class="lanyard-list">' +
+            '<button class="lookup-item" data-action="openSignup" type="button">' +
+              '<span class="lookup-name">Sign someone up</span>' +
+              '<span class="lookup-meta">Not on the list? Add them here, or show a QR for their phone</span>' +
+            '</button>' +
+            '<button class="lookup-item" data-action="otherPage" data-page="notready" type="button">' +
+              '<span class="lookup-name">No lanyard yet</span>' +
+              '<span class="lookup-meta">' + lanyardMissing().length + ' people without a lanyard printed and attached</span>' +
+            '</button>' +
             '<button class="lookup-item" data-action="otherPage" data-page="lanyardqr" type="button">' +
               '<span class="lookup-name">Lanyard QR codes</span>' +
               '<span class="lookup-meta">' + lanyardQrCounts().done + ' of ' + lanyardQrCounts().total + ' QR codes in lanyards &middot; scan to mark</span>' +
@@ -6940,11 +7314,24 @@
         return;
       }
 
-      var pageTitle = view.otherPage === "lanyardqr" ? "Lanyard QR codes" : view.otherPage === "followups" ? "Follow-ups" : view.otherPage === "airport" ? "Airport pickup" : (view.otherPage === "dietary" ? "Dietary requirements" : (view.otherPage === "walkins" ? "Walk-ins" : "Team rosters"));
+      var pageTitle = view.otherPage === "notready" ? "No lanyard yet" : view.otherPage === "lanyardqr" ? "Lanyard QR codes" : view.otherPage === "followups" ? "Follow-ups" : view.otherPage === "airport" ? "Airport pickup" : (view.otherPage === "dietary" ? "Dietary requirements" : (view.otherPage === "walkins" ? "Walk-ins" : "Team rosters"));
       caption.textContent = "Tap Back to return to the other lists.";
 
       var body = "";
-      if (view.otherPage === "lanyardqr") {
+      if (view.otherPage === "notready") {
+        var missing = lanyardMissing().sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); });
+        var section = function (title, people) {
+          return people.length ? '<div class="diet-head"><span>' + title + '</span><span class="diet-head-count mono">' + people.length + '</span></div>' +
+            '<div class="lanyard-list">' + people.map(function (r) {
+              return rowHtml(r, '<span class="mono">' + esc(r.id) + '</span> &middot; ' + (isOnsite(r) ? 'On-site' : 'Off-site') + (r.quickPrint === "waiting" ? ' &middot; on the quick print list' : ''));
+            }).join("") + '</div>' : '';
+        };
+        body = missing.length
+          ? '<div class="list-total">' + missing.length + (missing.length === 1 ? ' person' : ' people') + ' without a lanyard printed and attached</div>' +
+            section("Not printed", missing.filter(function (r) { return !r.qrPrinted; })) +
+            section("Printed, not attached", missing.filter(function (r) { return r.qrPrinted; }))
+          : '<div class="empty-note">Everyone has a lanyard printed and attached.</div>';
+      } else if (view.otherPage === "lanyardqr") {
         var lq = lanyardQrCounts();
         var lpct = lq.total ? Math.round(lq.done / lq.total * 100) : 0;
         var lr = view.lanyardScanId ? byId(state.registrants, view.lanyardScanId) : null;
@@ -7234,15 +7621,19 @@
       // Long lists are capped so typing stays quick on a phone; searching narrows them.
       // Table and photo use this same capped, filtered list.
       var mode = currentPeopleView();
-      var PEOPLE_CAP = 200;
-      var shownPeople = presults.slice(0, PEOPLE_CAP);
-      var capNote = presults.length > PEOPLE_CAP
-        ? '<div class="empty-note">Showing ' + PEOPLE_CAP + ' of ' + presults.length + ' &mdash; type a name, ward or phone number to narrow it down.</div>'
+      // A new search or filter starts again from the first 200.
+      var limitKey = pterm + "|" + JSON.stringify(pf);
+      if (view.peopleLimitKey !== limitKey) { view.peopleLimitKey = limitKey; view.peopleLimit = PEOPLE_STEP; }
+      if (mode === "table") presults = sortPeopleList(presults);
+      var shownPeople = presults.slice(0, view.peopleLimit);
+      var peopleLeft = presults.length - shownPeople.length;
+      var capNote = peopleLeft > 0
+        ? '<button class="btn btn-block" data-action="loadMorePeople" type="button" style="margin-top:8px">Load ' + Math.min(PEOPLE_STEP, peopleLeft) + ' more <span style="color:var(--muted)">(showing ' + fmtNum(shownPeople.length) + ' of ' + fmtNum(presults.length) + ')</span></button>'
         : '';
       var emptyNote = '<div class="empty-note">' + (nFilters && !pterm ? 'No one matches these filters.' : 'No one on this phone matches &ldquo;' + esc(view.peopleSearch) + '&rdquo;' + (nFilters ? ' with these filters' : '') + '.') + '</div>';
       var listHtml;
       if (!presults.length) listHtml = (mode === "pills" ? '<div class="lanyard-list">' + emptyNote + '</div>' : emptyNote);
-      else if (mode === "table") listHtml = peopleTableHtml(sortPeopleList(shownPeople)) + capNote;
+      else if (mode === "table") listHtml = peopleTableHtml(shownPeople) + capNote;
       else if (mode === "photo") listHtml = peoplePhotoGrid(shownPeople) + capNote;
       else listHtml = '<div class="lanyard-list">' + shownPeople.map(function (r) { return personRow(r); }).join("") + capNote + '</div>';
 
@@ -7269,7 +7660,8 @@
       el.innerHTML =
         '<div class="people-layout' + (view.filterOpen ? ' has-filters' : '') + '">' +
           '<div class="people-main">' +
-            '<h2 class="screen-title">People</h2>' +
+            '<div class="screen-head-row"><h2 class="screen-title">People</h2>' +
+              '<span class="people-total" id="peopleTotal">' + ((pterm || nFilters) ? fmtNum(presults.length) + ' of ' + fmtNum(state.registrants.length) : fmtNum(presults.length)) + ' people</span></div>' +
             '<div class="people-toolbar">' +
               '<input class="text-input" id="peopleSearch" type="search" inputmode="search" placeholder="Name, ward, stake, phone or email" value="' + esc(view.peopleSearch) + '">' +
               peopleViewSwitchHtml() +
@@ -7279,7 +7671,6 @@
               '</button>' +
             '</div>' +
             filterChipsHtml(pf) +
-            ((pterm || nFilters) ? '<div class="people-count">Showing ' + fmtNum(presults.length) + ' of ' + fmtNum(state.registrants.length) + '</div>' : '') +
             remoteHtml +
             listHtml +
           '</div>' +
@@ -7296,6 +7687,7 @@
     }
 
     if (view.screen === "tab" && view.activeTab === "print") {
+      if (view.printPage === "quick") { renderQuickPrint(el, caption); return; }
       caption.textContent = "Generate and print QR lanyards — printing marks them Printed straight in the Sheet.";
       var term = view.printSearch.trim().toLowerCase();
       var printList = view.printList || "all";
@@ -7324,13 +7716,13 @@
             ? "Nobody needs a lanyard reprint."
             : "No registrants match" + (term ? " &ldquo;" + esc(view.printSearch) + "&rdquo;" : " this filter") + ".") + '</div>';
 
-      var lanyardSt = PSCOPE.lanyard.st;
+      var lanyardSt = curPrint().st;
       var selectedIds = Array.from(view.selected);
       var printCount = lanyardSt.duplex ? duplexJob(selectedIds).ids.length : selectedIds.length;
       var duplexNote = "";
       if (lanyardSt.duplex) {
         duplexNote = '<div class="duplex-note">' +
-          '<div class="duplex-note-title">' + (isOneSidedSt(PSCOPE.lanyard.st) ? 'Any printer, one-sided' : 'Officeworks double-sided') + '</div>' +
+          '<div class="duplex-note-title">' + (isOneSidedSt(curPrint().st) ? 'Any printer, one-sided' : 'Officeworks double-sided') + '</div>' +
           '<p>' + duplexNoteParagraph(lanyardSt) + '</p>' +
           '<label class="duplex-batch-label">People per PDF<input id="duplexBatchCount" type="number" min="1" max="1200" step="1" inputmode="numeric" value="' + (parseInt(view.printBatchCount, 10) || 200) + '"></label>' +
           '<p class="duplex-note-meta' + (selectedIds.length && duplexJob(selectedIds).capped ? ' is-warn' : '') + '" id="duplexBatchMeta">' + esc(duplexBatchMetaText()) + '</p>' +
@@ -7342,6 +7734,8 @@
           '<button class="btn btn-sm btn-danger" data-action="askResetPrinted" type="button">Reset printing</button>' +
         '</div>' +
         (view.printToast ? '<div class="toast">' + esc(view.printToast) + '</div>' : '') +
+        '<button class="btn quick-open" data-action="openQuickPrint" type="button"><span><strong>Quick print list</strong> &middot; one-sided, fold over</span>' +
+          '<span class="pill pill-sm ' + (quickWaiting().length ? 'pill-warning' : 'pill-neutral') + '">' + quickWaiting().length + ' waiting</span></button>' +
         '<div class="print-layout">' +
         '<div class="print-col">' +
         presetPanelHtml("lanyard", printCount) +
@@ -7416,14 +7810,14 @@
             return '<div class="card staff-card"><div class="staff-head"><span>People with access</span></div>' + meLine +
               '<div class="screen-sub" style="margin:0">Connect to a Sheet to see everyone who’s using it.</div></div>';
           }
-          var admin = isAdminHere();
+          var admin = canApproveHere();
           var order = { Pending: 0, Approved: 1, Denied: 2 };
           var list = (staffList || []).slice().sort(function (a, b) {
             return ((order[a.status] != null ? order[a.status] : 1) - (order[b.status] != null ? order[b.status] : 1)) || String(a.name).localeCompare(String(b.name));
           });
           var roleSelect = function (sv, id) {
             return '<select class="text-input staff-role-mini" id="roleFor-' + esc(id) + '" data-staff-role="' + esc(id) + '" aria-label="Role for ' + esc(sv.name) + '">' +
-              STAFF_ROLES.map(function (r) { return '<option value="' + r + '"' + (sv.role === r ? ' selected' : '') + '>' + r + '</option>'; }).join("") + '</select>';
+              STAFF_ROLES.concat(haveSuperAdmin() || sv.role === ROLE_SUPER ? [ROLE_SUPER] : []).map(function (r) { return '<option value="' + r + '"' + (sv.role === r ? ' selected' : '') + '>' + r + '</option>'; }).join("") + '</select>';
           };
           var pendingCount = 0;
           var rows = list.map(function (sv) {
@@ -7462,8 +7856,8 @@
             (staffStatus ? '<div class="screen-sub" style="margin:0">' + esc(staffStatus) + '</div>' : '') +
             (rows ? '<div class="staff-list">' + rows + '</div>' : (staffList ? '<div class="screen-sub" style="margin:0">No one has connected yet.</div>' : '')) +
             '<div class="screen-sub" style="margin:0;font-size:11px">' +
-              (admin ? 'New phones can’t see anyone until you approve them. Pick their role, then Approve. Remove takes access away straight away (their saved list is cleared next time they connect).'
-                     : 'New phones wait here until an Admin approves them. Only Admins can approve people or change roles.') +
+              (admin ? 'New phones can’t see anyone until you approve them. Pick their role, then Approve. Choose Super Admin to let someone else approve people too. Remove takes access away straight away (their saved list is cleared next time they connect).'
+                     : 'New phones wait here until a Super Admin approves them. Only Super Admins can approve people or change roles.') +
             '</div>' +
           '</div>';
         })() +
@@ -7527,10 +7921,10 @@
         '</div>' +
         '<div class="card" style="display:flex;flex-direction:column;gap:10px;border-color:var(--critical)">' +
           '<div style="font-size:13.5px;font-weight:600">Reset check-in data</div>' +
-          '<div class="screen-sub" style="margin:0">Clears every check-in, pack given, shirt given and airport pickup, for everyone. Use it after a practice run. Lost flags and printed lanyards stay as they are.' +
+          '<div class="screen-sub" style="margin:0">Clears every check-in, pack given, fob received, shirt received and airport pickup, for everyone. Use it after a practice run. Lost flags and printed lanyards stay as they are.' +
             (BACKEND_URL && !isAdminHere() ? ' <strong>Only an Admin phone can do this.</strong>' : '') + '</div>' +
           (view.resetNote ? '<div class="toast">' + esc(view.resetNote) + '</div>' : '') +
-          '<button class="btn btn-danger btn-block" data-action="askResetCheckins" type="button"' + (BACKEND_URL && !isAdminHere() ? ' disabled' : '') + '>Reset check-ins, packs, shirts &amp; pickups</button>' +
+          '<button class="btn btn-danger btn-block" data-action="askResetCheckins" type="button"' + (BACKEND_URL && !isAdminHere() ? ' disabled' : '') + '>Reset check-ins, packs, fobs, shirts &amp; pickups</button>' +
         '</div>';
       var shareQrBox = document.getElementById("shareQrBox");
       if (shareQrBox) shareQrBox.appendChild(makeQrCanvas(view.shareStep === 1 ? APP_SITE_URL : setupLink(), 320));
@@ -7607,7 +8001,7 @@
 
       var regDone = view.regDoneId === r.id
         ? '<div class="reg-banner is-done" role="status"><div class="reg-done-row">' + avatarHtml(r, true) +
-            '<div><strong>Registered</strong><span>They’ve filled in their details. You can check them in.</span></div></div></div>'
+            '<div><strong>Registered</strong><span>Their details are saved and they’re on the quick print list for a lanyard.</span></div></div></div>'
         : '';
 
       var reprintBtns = r.needsReprint
@@ -7646,6 +8040,13 @@
           '<div class="id-print-note">' + printNote + '</div>' +
         '</div>';
 
+      var onQuick = r.quickPrint === "waiting";
+      var personActions = (view.photoNote && view.photoNote.id === r.id ? '<div class="toast" role="status">' + esc(view.photoNote.text) + '</div>' : '') +
+        '<div class="person-actions">' +
+          '<button class="btn" data-action="retakePhoto" data-id="' + esc(r.id) + '" type="button"' + (view.photoNote && view.photoNote.id === r.id && view.photoNote.busy ? ' disabled' : '') + '>&#128247; ' + (r.photo ? 'Retake photo' : 'Take photo') + '</button>' +
+          '<button class="btn' + (onQuick ? ' btn-yes' : '') + '" data-action="quickPrint" data-on="' + (onQuick ? '0' : '1') + '" data-id="' + esc(r.id) + '" type="button">' + (onQuick ? '&#10003; On quick print list' : '&#128424; Send to quick print') + '</button>' +
+        '</div>';
+
       var trashBtn = needsLanyardPrep(r)
         ? '<button class="btn btn-danger" data-action="askTrashCard" data-id="' + r.id + '" type="button">&#128465; Trash card</button>'
         : '';
@@ -7663,20 +8064,24 @@
 
       var body = "";
       if (view.personTab === "checkin") {
-        var doneCount = CHECKIN_TASKS.filter(function (t) { return r[t.field]; }).length;
-        var taskRows = CHECKIN_TASKS.map(function (t) {
+        var needTasks = checkinTasksFor(r);
+        var doneCount = needTasks.filter(function (t) { return r[t.field]; }).length;
+        var taskRows = checkinRowsFor(r).map(function (t) {
           var done = !!r[t.field];
           var meta = [];
-          if (t.key === "shirt" && shirtText(r)) meta.push(esc(shirtText(r)));
-          meta.push(done ? "Done" + (r[t.atField] ? " " + esc(r[t.atField]) : "") + (r[t.field + "By"] ? " by " + esc(r[t.field + "By"]) : "") : "Not yet");
+          var note = t.note || "";
+          if (t.key === "shirt") note = hasShirtOrder(r) ? shirtText(r) : "No shirt ordered";
+          if (t.key === "fobgiven" && r.room) note = (r.college ? r.college + " " : "") + "room " + r.room;
+          if (t.key === "shirt" && !hasShirtOrder(r) && !done) meta.push("Nothing to give");
+          else meta.push(done ? "Done" + (r[t.atField] ? " " + esc(r[t.atField]) : "") + (r[t.field + "By"] ? " by " + esc(r[t.field + "By"]) : "") : "Not yet");
           return '<div class="task-row' + (done ? ' is-done' : '') + '">' +
-            '<div class="task-text"><span class="task-name">' + esc(t.label) + '</span><span class="task-meta">' + meta.join(" &middot; ") + '</span></div>' +
+            '<div class="task-text"><span class="task-name">' + esc(t.label) + '</span>' + (note ? '<span class="task-note">' + esc(note) + '</span>' : '') + '<span class="task-meta">' + meta.join(" &middot; ") + '</span></div>' +
             '<button class="pickup-check' + (done ? ' is-checked' : '') + '" data-action="askTask" data-id="' + r.id + '" data-task="' + t.key + '" type="button" role="checkbox" aria-checked="' + (done ? 'true' : 'false') + '" aria-label="' + esc(t.label) + ' for ' + esc(r.name) + '">&#10003;</button>' +
           '</div>';
         }).join("");
         body =
           '<div class="task-list">' +
-            '<div class="task-head"><span>Check-in list</span><span class="mono">' + doneCount + ' / ' + CHECKIN_TASKS.length + '</span></div>' +
+            '<div class="task-head"><span>Check-in list</span><span class="mono">' + doneCount + ' / ' + needTasks.length + '</span></div>' +
             taskRows +
             '<div class="task-meta" style="text-align:center">' +
               (r.checkedIn ? '&#10003; Checked in ' + esc(r.checkedInAt || '') + (r.checkedInBy ? ' by ' + esc(r.checkedInBy) : '') : 'They\'re checked in once everything above is ticked') +
@@ -7709,7 +8114,7 @@
         '<div class="person-layout">' +
           '<div class="person-col person-col-a">' +
             '<button class="back-link" data-action="backFromScanned" type="button">&larr; Back</button>' +
-            alreadyWarn + regDone + idCard + reprintBtns + personFactsHtml(r) + lostSection +
+            alreadyWarn + regDone + idCard + personActions + reprintBtns + personFactsHtml(r) + lostSection +
           '</div>' +
           '<div class="person-col person-col-b">' + tabs + body + qrCard + '</div>' +
         '</div>';
@@ -7718,6 +8123,8 @@
       if (qrBox) qrBox.appendChild(makeQrCanvas(r.id, 320));
       return;
     }
+
+    if (view.screen === "signup" && view.signup) { renderSignup(el, caption); return; }
 
     if (view.screen === "problems") {
       caption.textContent = "Problems reported by staff, saved to the Problems tab of the Sheet.";
@@ -7832,7 +8239,7 @@
     var scanBtn = document.getElementById("tabScanBtn");
     var lock = document.getElementById("tabPrintLock");
     if (dashboardBtn) dashboardBtn.classList.toggle("active", view.activeTab === "dashboard");
-    if (settingsBtn) settingsBtn.classList.toggle("has-badge", isAdminHere() && pendingStaff().length > 0);
+    if (settingsBtn) settingsBtn.classList.toggle("has-badge", canApproveHere() && pendingStaff().length > 0);
     if (printBtn) printBtn.classList.toggle("active", view.activeTab === "print");
     if (peopleBtn) peopleBtn.classList.toggle("active", view.activeTab === "people");
     if (otherBtn) otherBtn.classList.toggle("active", view.activeTab === "other");
@@ -7880,12 +8287,12 @@
         '<div class="modal problem-modal" role="dialog" aria-modal="true" aria-label="Your name">' +
           '<h3 class="modal-title">' + (nmod.first ? 'Welcome! Who are you?' : 'Change your name or role') + '</h3>' +
           '<div class="modal-sub" style="font-size:13px;text-align:center">' +
-            (nmod.first ? 'Your name and role go on the staff access list. An Admin approves new phones before they can see anyone.'
-                        : (myAccess && myAccess.status === "Approved" ? 'This updates your name on the staff access list. Only an Admin can change your role.' : 'This updates your name and role on the staff access list.')) +
+            (nmod.first ? 'Your name and role go on the staff access list. A Super Admin approves new phones before they can see anyone.'
+                        : (myAccess && myAccess.status === "Approved" ? 'This updates your name on the staff access list. Only a Super Admin can change your role.' : 'This updates your name and role on the staff access list.')) +
           '</div>' +
           '<input class="text-input" id="staffNameInput" type="text" maxlength="60" autocomplete="name" autocapitalize="words" placeholder="Your full name" value="' + esc(nmod.name) + '">' +
           '<select class="text-input staff-role-select" id="staffRoleSelect" aria-label="Your role">' +
-            '<option value=""' + (nmod.role ? '' : ' selected') + ' disabled>Your role (an Admin confirms it)</option>' +
+            '<option value=""' + (nmod.role ? '' : ' selected') + ' disabled>Your role (a Super Admin confirms it)</option>' +
             STAFF_ROLES.map(function (r) { return '<option value="' + r + '"' + (nmod.role === r ? ' selected' : '') + '>' + r + '</option>'; }).join("") +
           '</select>' +
           (nmod.error ? '<div class="field-error">' + esc(nmod.error) + '</div>' : '') +
@@ -7985,6 +8392,7 @@
           '<div class="modal-sub" style="font-size:14px;color:var(--ink);text-align:left">This clears, for <strong>everyone</strong>' + (BACKEND_URL ? ' (in the Sheet too)' : '') + ':' +
             '<br>&bull; ' + nIn + ' check-in' + (nIn === 1 ? '' : 's') +
             '<br>&bull; ' + nPack + ' check-in pack' + (nPack === 1 ? '' : 's') + ' given' +
+            '<br>&bull; ' + state.registrants.filter(function (x) { return x.fobGiven; }).length + ' fobs received' +
             '<br>&bull; ' + nShirt + ' shirt' + (nShirt === 1 ? '' : 's') + ' given' +
             '<br>&bull; ' + nPick + ' airport pickup' + (nPick === 1 ? '' : 's') +
           '</div>' +
@@ -8060,8 +8468,7 @@
           '<div class="modal-sub" style="font-size:14px;color:var(--ink);text-align:left">This resets their lanyard:' +
             '<ul style="margin:6px 0 0 18px;padding:0">' +
               '<li>Back to <b>not printed</b>, so they show up to print again</li>' +
-              '<li><b>QR code in lanyard</b> unticked</li>' +
-              (isOnsite(r) ? '<li><b>Fob attached</b> unticked</li>' : '') +
+              '<li><b>QR code attached</b> unticked</li>' +
             '</ul>' +
           '</div>' +
           '<div class="modal-actions">' +
@@ -8100,7 +8507,7 @@
             '<div class="modal-sub">' + sub + esc(r.team || r.ward) + '</div>' +
           '</div>' +
           '<div class="modal-sub" style="font-size:14px;color:var(--ink)">' +
-            (c.next ? (tk.key === "shirt" ? 'Have they collected their shirt?' : 'Have they been given their check-in pack?') : 'Mark this as not done yet?') +
+            (c.next ? esc(tk.ask || 'Mark this as done?') : 'Mark this as not done yet?') +
           '</div>' +
           '<div class="modal-actions">' +
             '<button class="btn" data-action="confirmNo" type="button">No</button>' +
@@ -8181,6 +8588,19 @@
       }
       else if (action === "setFilter") keepPeopleScroll(function () { view.peopleFilters[t.getAttribute("data-key")] = t.getAttribute("data-value"); });
       else if (action === "toggleFilterFlag") keepPeopleScroll(function () { var fk = t.getAttribute("data-key"); view.peopleFilters[fk] = !view.peopleFilters[fk]; });
+      else if (action === "loadMorePeople") keepPeopleScroll(function () { view.peopleLimit += PEOPLE_STEP; });
+      else if (action === "retakePhoto") retakePhoto(t.getAttribute("data-id"));
+      else if (action === "quickPrint") setQuickPrint(t.getAttribute("data-id"), t.getAttribute("data-on") === "1");
+      else if (action === "openQuickPrint") openQuickPrint();
+      else if (action === "closeQuickPrint") { closeQuickPrint(); render(); }
+      else if (action === "openSignup") openSignup();
+      else if (action === "cancelSignup") { view.signup = null; view.screen = "tab"; render(); }
+      else if (action === "signupPick") { view.signup[t.getAttribute("data-key")] = t.getAttribute("data-value"); view.signup.error = ""; render(); }
+      else if (action === "signupGo") saveSignup(t.getAttribute("data-mode"), t.getAttribute("data-row"), t.getAttribute("data-force") === "1");
+      else if (action === "regHere") { view.regHere = newRegHere(view.registrantId); render(); }
+      else if (action === "regHereCancel") { view.regHere = null; render(); }
+      else if (action === "regHerePhoto") takePhoto(function (uri) { if (view.regHere) { view.regHere.photo = uri; render(); } });
+      else if (action === "regHereSave") saveRegHere();
       else if (action === "clearFilters") keepPeopleScroll(function () { view.peopleFilters = emptyPeopleFilters(); });
       else if (action === "removeFilter") keepPeopleScroll(function () {
         var rk = t.getAttribute("data-key"), rv = t.getAttribute("data-value");
@@ -8298,12 +8718,12 @@
       return;
     }
     if (!tgt || !tgt.getAttribute || !tgt.getAttribute("data-pfield") || tgt.type === "checkbox") return;
-    if (pscopeOf(tgt) !== "lanyard" || !document.getElementById("printPreview")) return;
+    if (pscopeOf(tgt) === "walkin" || !document.getElementById("printPreview")) return;
     var f = tgt.getAttribute("data-pfield");
     if (PRESET_FIELDS.indexOf(f) === -1 || tgt.value === "") return;
-    var o = clone(PSCOPE.lanyard.st);
+    var o = clone(curPrint().st);
     o[f] = tgt.value;
-    PSCOPE.lanyard.st = normalizeSettings(o);
+    curPrint().st = normalizeSettings(o);
     renderPrintPreview();
   });
 

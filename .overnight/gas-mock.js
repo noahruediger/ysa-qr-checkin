@@ -63,7 +63,8 @@ function makeSheet(name, rows, lockState) {
       note('delete', 1);
     },
     setFrozenRows: () => {}, setColumnWidth: () => {}, clear: () => { data = []; },
-    getMaxRows: () => Math.max(1000, data.length), getMaxColumns: () => Math.max(26, width())
+    getMaxRows: () => Math.max(1000, data.length), getMaxColumns: () => Math.max(sheet._cols || 0, width()),
+    insertColumnsAfter: (at, n) => { sheet._cols = sheet.getMaxColumns() + n; }, insertRowsAfter: () => {}
   };
   return sheet;
 }

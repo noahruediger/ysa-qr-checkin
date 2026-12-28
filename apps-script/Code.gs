@@ -222,6 +222,17 @@ function rowToRegistrant_(row, map) {
     qrInsertedAt: map['QR Inserted At'] ? asAppTime_(row[map['QR Inserted At'] - 1]) : null,
     fobAttached: map['Fob Attached'] ? yes(row[map['Fob Attached'] - 1]) : false,
     fobAttachedAt: map['Fob Attached At'] ? asAppTime_(row[map['Fob Attached At'] - 1]) : null,
+    fobLabelled: map['Fob Labelled'] ? yes(row[map['Fob Labelled'] - 1]) : false,
+    fobLabelledAt: map['Fob Labelled At'] ? asAppTime_(row[map['Fob Labelled At'] - 1]) : null,
+    fobLabelledBy: opt('Fob Labelled By'),
+    // Handed over at the check-in desk (on-site people only).
+    fobGiven: map['Fob Received'] ? yes(row[map['Fob Received'] - 1]) : false,
+    fobGivenAt: map['Fob Received At'] ? asAppTime_(row[map['Fob Received At'] - 1]) : null,
+    fobGivenBy: opt('Fob Received By'),
+    // 'waiting' = on the quick print list, 'printed' = on it and already printed.
+    quickPrint: quickPrintOf_(g('Quick Print')),
+    gender: opt('Gender'),
+    shirtsOrdered: opt('Shirts Ordered'),
     ticket: opt('Ticket'),
     onsite: isOnsiteRow_(row, map),
     walkin: map['Walk-in'] ? yes(row[map['Walk-in'] - 1]) : false,
@@ -253,6 +264,11 @@ function rowToRegistrant_(row, map) {
     shirtSize: opt('T-Shirt Size'),
     shirtPaid: opt('Shirt Paid')
   };
+}
+
+function quickPrintOf_(v) {
+  var t = String(v == null ? '' : v).trim().toLowerCase();
+  return t === 'yes' ? 'waiting' : (t === 'printed' ? 'printed' : null);
 }
 
 // Phone numbers as text. Sheets drops the leading 0 off numbers typed without one (412 345 678).
@@ -333,9 +349,22 @@ function formatSheetDate_(date, tz) {
   return Utilities.formatDate(date, tz, 'd MMM, h:mm a');
 }
 
-// Pack + shirt are the check-in list. Set Checked In here once both are Yes so
+// The check-in list. Set Checked In here once everything that applies to this person is Yes, so
 // two phones can split the ticks and the person still ends up checked in.
-var CHECKIN_TASK_HEADERS = ['Pack Given', 'Shirt Given'];
+// Pack: everyone. Fob: on-site people only (they have a room). Shirt: only people who ordered one.
+function checkinHeaders_(row, map) {
+  var out = ['Pack Given'];
+  if (isOnsiteRow_(row, map)) out.push('Fob Received');
+  if (hasShirtOrder_(row, map)) out.push('Shirt Given');
+  return out;
+}
+var SHIRT_ORDER_HEADERS = ['Shirts Ordered', 'T-Shirt Colour', 'T-Shirt Size'];
+function hasShirtOrder_(row, map) {
+  return SHIRT_ORDER_HEADERS.some(function (h) {
+    var v = map[h] ? String(row[map[h] - 1] == null ? '' : row[map[h] - 1]).trim() : '';
+    return !!v && !/^(0|no|none|n\/?a|-+)$/i.test(v);
+  });
+}
 
 function rowIsYes_(row, map, header) {
   if (!row || !map[header]) return false;
@@ -364,28 +393,34 @@ function putBy_(sh, map, rowNum, row, header, body, on) {
   markDirty_(row, map[header], v, false);
 }
 
-function flushDirty_(sh, rowNum, row) {
+function flushDirty_(sh, rowNum, row, map) {
   var dirty = row._dirty || [];
   delete row._dirty;
   if (!dirty.length) return;
   dirty.sort(function (a, b) { return a.col - b.col; });
-  var start = dirty[0].col;
-  var end = dirty[dirty.length - 1].col;
   // Stamp columns only. Formatting the whole span would turn neighbouring
   // date cells into text when the row is written back.
   for (var i = 0; i < dirty.length; i++) {
     if (dirty[i].stamp) sh.getRange(rowNum, dirty[i].col).setNumberFormat('@');
   }
-  var width = end - start + 1;
-  sh.getRange(rowNum, start, 1, width).setValues([row.slice(start - 1, end)]);
+  // Usually one write for the whole span. The columns in between are written back as they were, so
+  // only span across the app's own columns: others can hold formulas (temple session / bus) or real
+  // dates, and writing those back would turn them into plain text. Those split it into two writes.
+  var ownCols = {};
+  EXTRA_COLUMNS.concat(['Activity Bookings']).forEach(function (h) { if (map && map[h]) ownCols[map[h]] = true; });
+  function joins(a, b) { for (var c = a + 1; c < b; c++) if (!ownCols[c]) return false; return true; }
+  var from = dirty[0].col, to = from;
+  for (var j = 1; j <= dirty.length; j++) {
+    var next = j < dirty.length ? dirty[j].col : 0;
+    if (next && joins(to, next)) { to = next; continue; }
+    sh.getRange(rowNum, from, 1, to - from + 1).setValues([row.slice(from - 1, to)]);
+    from = to = next;
+  }
 }
 
 // Uses the row already read for this write. No extra cell reads while the lock is held.
 function syncCheckedInFromTasks_(sh, map, rowNum, row, body) {
-  var allYes = true;
-  for (var i = 0; i < CHECKIN_TASK_HEADERS.length; i++) {
-    if (!rowIsYes_(row, map, CHECKIN_TASK_HEADERS[i])) { allYes = false; break; }
-  }
+  var allYes = checkinHeaders_(row, map).every(function (h) { return rowIsYes_(row, map, h); });
   if (!allYes || rowIsYes_(row, map, 'Checked In')) return false;
   putCell_(sh, map, rowNum, row, 'Checked In', 'Yes');
   putStamp_(sh, map, rowNum, row, 'Checked In At', nowStamp_());
@@ -418,7 +453,7 @@ function isAdminDevice_(deviceId) {
   var access = staffAccessMap_();   // Staff.gs
   if (!hasApprovedAdmin_(access)) return true;
   var me = access[String(deviceId || '').trim()];
-  return !!(me && me.status === 'Approved' && me.role === 'Admin');
+  return !!(me && me.status === 'Approved' && isAdminRole_(me.role));
 }
 
 function doGet(e) {
@@ -624,13 +659,8 @@ function applyOneRow_(sh, map, rowNum, row, body) {
     return { ok: true };
   }
 
-  // Check-in list ticks: task "pack" -> Pack Given, "shirt" -> Shirt Given.
-  // Lanyard preparation ticks: "qr" -> QR Inserted, "fob" -> Fob Attached (these don't check anyone in).
+  // Check-in list ticks and lanyard preparation ticks (TASK_COLUMNS). Only the check-in ones check anyone in.
   if (action === 'markTask') {
-    var TASK_COLUMNS = {
-      pack: ['Pack Given', 'Pack Given At', 'Pack Given By'], shirt: ['Shirt Given', 'Shirt Given At', 'Shirt Given By'],
-      qr: ['QR Inserted', 'QR Inserted At', 'QR Inserted By'], fob: ['Fob Attached', 'Fob Attached At', 'Fob Attached By']
-    };
     var cols = TASK_COLUMNS[body.task];
     if (!cols) return { ok: false, error: 'Unknown task: ' + body.task };
     var on = body.value === true || String(body.value).toLowerCase() === 'true';
@@ -638,7 +668,12 @@ function applyOneRow_(sh, map, rowNum, row, body) {
     if (on) putStamp_(sh, map, rowNum, row, cols[1], nowStamp_());
     else putCell_(sh, map, rowNum, row, cols[1], '');
     putBy_(sh, map, rowNum, row, cols[2], body, on);
-    var justIn = (body.task === 'pack' || body.task === 'shirt') ? syncCheckedInFromTasks_(sh, map, rowNum, row, body) : false;
+    // A QR card that's in the lanyard must have been printed.
+    if (body.task === 'qr' && on && !rowIsYes_(row, map, 'QR Printed')) {
+      putCell_(sh, map, rowNum, row, 'QR Printed', 'Yes');
+      putStamp_(sh, map, rowNum, row, 'QR Printed At', nowStamp_());
+    }
+    var justIn = (body.task === 'pack' || body.task === 'shirt' || body.task === 'fobgiven') ? syncCheckedInFromTasks_(sh, map, rowNum, row, body) : false;
     return { ok: true, justCheckedIn: !!justIn };
   }
 
@@ -656,6 +691,22 @@ function applyOneRow_(sh, map, rowNum, row, body) {
     return { ok: true };
   }
 
+  // Quick print list: value true = waiting to print, false = off the list.
+  if (action === 'setQuickPrint') {
+    var qpOn = isTrue_(body.value);
+    putCell_(sh, map, rowNum, row, 'Quick Print', qpOn ? 'Yes' : '');
+    if (qpOn) putStamp_(sh, map, rowNum, row, 'Quick Print At', nowStamp_());
+    else putCell_(sh, map, rowNum, row, 'Quick Print At', '');
+    return { ok: true };
+  }
+
+  // Person screen "Retake photo". The file was saved to Drive before the lock (setPhoto_).
+  if (action === 'setPhoto') {
+    if (!body.photoUrl) return { ok: false, error: 'No photo' };
+    putCell_(sh, map, rowNum, row, 'Photo URL', body.photoUrl);
+    return { ok: true };
+  }
+
   // Person screen "Mark reprint done". Printing clears the same flag in markPrinted.
   if (action === 'clearReprint') {
     if (map['Needs Reprint']) putCell_(sh, map, rowNum, row, 'Needs Reprint', 'No');
@@ -664,11 +715,22 @@ function applyOneRow_(sh, map, rowNum, row, body) {
   return { ok: false, error: 'Unknown action: ' + action };
 }
 
+// Yes/No column, time column, name column. "fob" is the old "Fob attached" tick, kept for phones
+// still running an older copy of the app.
+var TASK_COLUMNS = {
+  pack: ['Pack Given', 'Pack Given At', 'Pack Given By'],
+  fobgiven: ['Fob Received', 'Fob Received At', 'Fob Received By'],
+  shirt: ['Shirt Given', 'Shirt Given At', 'Shirt Given By'],
+  printed: ['QR Printed', 'QR Printed At', ''],
+  qr: ['QR Inserted', 'QR Inserted At', 'QR Inserted By'],
+  foblabel: ['Fob Labelled', 'Fob Labelled At', 'Fob Labelled By'],
+  fob: ['Fob Attached', 'Fob Attached At', 'Fob Attached By']
+};
+
 // One person: find them from the QR ID column, then lock only around that row.
 function postOneRow_(body) {
   if (body.action === 'markTask') {
-    var known = { pack: 1, shirt: 1, qr: 1, fob: 1 };
-    if (!known[body.task]) return { ok: false, error: 'Unknown task: ' + body.task };
+    if (!TASK_COLUMNS.hasOwnProperty(body.task)) return { ok: false, error: 'Unknown task: ' + body.task };
   }
   ensureColumns_();
   var sh = getSheet_(SHEET_REGISTRANTS);
@@ -690,7 +752,7 @@ function postOneRow_(body) {
     }
     var applied = applyOneRow_(sh, map, rowNum, row, body);
     if (!applied.ok) return applied;
-    flushDirty_(sh, rowNum, row);
+    flushDirty_(sh, rowNum, row, map);
     var result = { ok: true, registrant: rowToRegistrant_(row, map) };
     if (applied.already !== undefined) result.already = applied.already;
     if (applied.justCheckedIn !== undefined) result.justCheckedIn = applied.justCheckedIn;
@@ -749,10 +811,21 @@ function postBulk_(body) {
         }
         if (nrChanged) sh.getRange(2, nrCol, nrVals.length, 1).setValues(nrVals);
       }
+      // Anyone printed who was waiting on the quick print list moves to its "printed" part.
+      if (map['Quick Print'] && changed) {
+        var qkCol = map['Quick Print'];
+        var qkNow = sh.getRange(2, qkCol, nM, 1).getValues();
+        var qkChanged = false;
+        var qkVals = qkNow.map(function (v, k) {
+          if (wanted[String(qrVals[k][0]).trim()] && quickPrintOf_(v[0]) === 'waiting') { qkChanged = true; return ['Printed']; }
+          return [v[0]];
+        });
+        if (qkChanged) sh.getRange(2, qkCol, nM, 1).setValues(qkVals);
+      }
       return { ok: true, printed: ids };
     }
 
-    // Settings "Reset check-in data" (Admin only): everyone back to not checked in, no pack or shirt
+    // Settings "Reset check-in data" (Admin only): everyone back to not checked in, no pack, fob or shirt
     // given and no airport pickup, with the times and staff names cleared. Lost flags and printing
     // are left alone. One write per column.
     if (action === 'resetCheckins') {
@@ -760,11 +833,12 @@ function postBulk_(body) {
       var RESET_GROUPS = [
         ['Checked In', 'Checked In At', 'Checked In By'],
         ['Pack Given', 'Pack Given At', 'Pack Given By'],
+        ['Fob Received', 'Fob Received At', 'Fob Received By'],
         ['Shirt Given', 'Shirt Given At', 'Shirt Given By'],
         ['Picked Up', 'Picked Up At', 'Picked Up By']
       ];
-      var counts = { checkedIn: 0, pack: 0, shirt: 0, pickedUp: 0 };
-      var countKeys = ['checkedIn', 'pack', 'shirt', 'pickedUp'];
+      var counts = { checkedIn: 0, pack: 0, fob: 0, shirt: 0, pickedUp: 0 };
+      var countKeys = ['checkedIn', 'pack', 'fob', 'shirt', 'pickedUp'];
       if (lastRow < 2) return { ok: true, counts: counts };
       var n = lastRow - 1;
       RESET_GROUPS.forEach(function (g, gi) {
@@ -816,7 +890,13 @@ function handlePost_(body) {
   if (action === 'reportProblem') return withSheetLock_(function () { return reportProblem_(body); });        // Problems.gs
   if (action === 'setProblemStatus') return withSheetLock_(function () { return setProblemStatus_(body); });  // Problems.gs
   if (action === 'registerStaff') return withSheetLock_(function () { return registerStaff_(body); });        // Staff.gs
-  if (action === 'setStaffAccess') return withSheetLock_(function () { return setStaffAccess_(body); });      // Staff.gs (Admin only)
+  if (action === 'setStaffAccess') return withSheetLock_(function () { return setStaffAccess_(body); });      // Staff.gs (Super Admin only)
+  if (action === 'setPhoto') return setPhoto_(body);             // Signup.gs
+  if (action === 'staffRegister') return staffRegister_(body);   // Register.gs
+  if (action === 'addPerson') {
+    var addedP = withSheetLock_(function () { return addPerson_(body); });   // Signup.gs
+    return commitWrite_(body, addedP);
+  }
   if (action === 'registerWalkin') {
     var walked = withSheetLock_(function () {
       ensureColumns_();
@@ -830,7 +910,7 @@ function handlePost_(body) {
     });
     return commitWrite_(body, wiped);
   }
-  if (action === 'checkin' || action === 'uncheckin' || action === 'setLost' || action === 'toggleLost' || action === 'markPickedUp' || action === 'markTask' || action === 'clearReprint' || action === 'trashCard') {
+  if (action === 'checkin' || action === 'uncheckin' || action === 'setLost' || action === 'toggleLost' || action === 'markPickedUp' || action === 'markTask' || action === 'clearReprint' || action === 'trashCard' || action === 'setQuickPrint') {
     return postOneRow_(body);
   }
   if (action === 'markPrinted' || action === 'resetPrinted' || action === 'resetCheckins') return postBulk_(body);
@@ -843,7 +923,9 @@ function handlePost_(body) {
 var EXTRA_COLUMNS = ['Team', 'QR Printed', 'QR Printed At', 'Checked In', 'Checked In At', 'Lost', 'Lost At',
   'Photo URL', 'Picked Up', 'Picked Up At', 'Pack Given', 'Pack Given At', 'Shirt Given', 'Shirt Given At',
   'Checked In By', 'Lost By', 'Pack Given By', 'Shirt Given By', 'Picked Up By', 'Needs Reprint',
-  'QR Inserted', 'QR Inserted At', 'QR Inserted By', 'Fob Attached', 'Fob Attached At', 'Fob Attached By'];
+  'QR Inserted', 'QR Inserted At', 'QR Inserted By', 'Fob Attached', 'Fob Attached At', 'Fob Attached By',
+  'Fob Labelled', 'Fob Labelled At', 'Fob Labelled By', 'Fob Received', 'Fob Received At', 'Fob Received By',
+  'Quick Print', 'Quick Print At'];
 // Columns that are never sent to phones (government-style ID images etc.). Edit to suit.
 var HIDE_COLUMNS = [/id photo/i, /passport/i, /licen[cs]e/i, /^please attach a clear/i];
 
@@ -853,11 +935,20 @@ function ensureColumns_() {
   var key = 'colsOk' + EXTRA_COLUMNS.length;
   if (cache.get(key)) return;
   var sh = getSheet_(SHEET_REGISTRANTS);
+  addMissingColumns_(sh, EXTRA_COLUMNS);
+  cache.put(key, '1', 600);
+}
+
+// Adds any of these headers that aren't there yet, to the right. The Registrants tab can be exactly
+// as wide as its data, and writing past the edge of a sheet fails, so make room first.
+function addMissingColumns_(sh, names) {
   var lastCol = sh.getLastColumn();
   var headers = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h).trim(); });
-  var missing = EXTRA_COLUMNS.filter(function (c) { return headers.indexOf(c) === -1; });
-  if (missing.length) sh.getRange(1, lastCol + 1, 1, missing.length).setValues([missing]);
-  cache.put(key, '1', 600);
+  var missing = names.filter(function (c) { return headers.indexOf(c) === -1; });
+  if (!missing.length) return;
+  var short = lastCol + missing.length - sh.getMaxColumns();
+  if (short > 0) sh.insertColumnsAfter(sh.getMaxColumns(), short);
+  sh.getRange(1, lastCol + 1, 1, missing.length).setValues([missing]);
 }
 
 function driveIdFrom_(url) {

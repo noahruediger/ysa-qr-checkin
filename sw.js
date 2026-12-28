@@ -10,7 +10,7 @@
  *
  * When you change sw.js itself, bump VERSION so phones replace the old cache.
  */
-var VERSION = 'qr-checkin-v2';
+var VERSION = 'qr-checkin-v3';
 var SHELL = [
   './',
   './index.html',
