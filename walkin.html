@@ -96,13 +96,21 @@
     <label>Mobile number <input id="mobile" type="tel" inputmode="tel" autocomplete="tel" maxlength="40" placeholder="04xx xxx xxx"></label>
     <label>Email address <input id="email" type="email" inputmode="email" autocomplete="email" autocapitalize="off" maxlength="120"></label>
     <label><span>Ward or stake <span class="opt">(optional)</span></span> <input id="ward" type="text" autocapitalize="words" maxlength="80"></label>
+    <div class="selfie">
+      <div class="preview" id="preview">&#128247;</div>
+      <div class="selfie-copy">
+        <span id="photoHint">Take a clear photo of your face, so staff know the card is yours.</span>
+        <label class="btn secondary" for="photo" id="photoBtn">Take selfie</label>
+        <input class="file" id="photo" type="file" accept="image/*" capture="user">
+      </div>
+    </div>
     <div class="err" id="formErr" role="alert" hidden></div>
     <button type="submit" id="submit">Send my details</button>
   </form>
 
   <section id="done" class="card wait" hidden>
     <h1 id="doneTitle">Almost done</h1>
-    <p class="lead"><strong>Your card isn’t active yet.</strong> Take card <b id="doneId"></b> to the desk. They’ll take your photo, turn the card on and give you a lanyard.</p>
+    <p class="lead"><strong>Your card isn’t active yet.</strong> Take card <b id="doneId"></b> to the desk. They’ll check your photo, turn the card on and give you a lanyard.</p>
     <button type="button" class="secondary" id="edit">Change my details</button>
     <button type="button" class="secondary" id="another">Sign up someone else</button>
   </section>
@@ -199,24 +207,71 @@
   $("rescan").addEventListener("click", toScan);
 
   // ---------- step 2: their details ----------
+  // Same idea as the walk-in photo: shrink to a JPEG before it leaves the phone.
+  function compress(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error("read")); };
+      reader.onload = function () {
+        var img = new Image();
+        img.onerror = function () { reject(new Error("read")); };
+        img.onload = function () {
+          var max = 720;
+          var scale = Math.min(1, max / Math.max(img.width, img.height));
+          var w = Math.max(1, Math.round(img.width * scale));
+          var h = Math.max(1, Math.round(img.height * scale));
+          var canvas = document.createElement("canvas");
+          canvas.width = w; canvas.height = h;
+          canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+          var quality = 0.72;
+          var uri = canvas.toDataURL("image/jpeg", quality);
+          while (uri.length > 900000 && quality > 0.4) {
+            quality -= 0.12;
+            uri = canvas.toDataURL("image/jpeg", quality);
+          }
+          if (uri.length > 1600000) { reject(new Error("large")); return; }
+          resolve(uri);
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  var photoData = "", photoBusy = false;
+  function setPhoto(uri, hint) {
+    photoData = uri;
+    $("preview").innerHTML = uri ? '<img alt="Your selfie" src="' + uri + '">' : "&#128247;";
+    $("photoHint").textContent = hint || (uri ? "Photo ready. Retake it if your face isn’t clear." : "Take a clear photo of your face, so staff know the card is yours.");
+    $("photoBtn").textContent = uri ? "Retake selfie" : "Take selfie";
+  }
+  $("photo").addEventListener("change", function (e) {
+    var file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    setErr("formErr", ""); photoBusy = true; $("photoHint").textContent = "Reading the photo…";
+    compress(file).then(function (uri) { photoBusy = false; setPhoto(uri); }, function () { photoBusy = false; setPhoto("", "Couldn’t use that photo. Take it again."); });
+  });
   $("form").addEventListener("submit", function (e) {
     e.preventDefault();
     var btn = $("submit"), f = function (id) { return $(id).value.trim(); };
     var digits = f("mobile").replace(/\D/g, "").length;
     var bad = f("name").length < 2 ? ["name", "Enter your full name."]
       : digits < 8 || digits > 15 ? ["mobile", "Enter your mobile number."]
-      : !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f("email")) ? ["email", "Check your email address."] : null;
+      : !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f("email")) ? ["email", "Check your email address."]
+      : photoBusy ? ["submit", "Your photo is still loading. Try again in a second."]
+      : !photoData ? ["photo", "Take a selfie first."] : null;
     if (bad) { setErr("formErr", bad[1]); $(bad[0]).focus(); return; }
     btn.disabled = true; btn.textContent = "Sending…"; setErr("formErr", "");
     var again = function (msg) { btn.disabled = false; btn.textContent = "Send my details"; if (msg) setErr("formErr", msg); };
-    fetch(api, { method: "POST", body: JSON.stringify({ action: "walkinSubmit", key: key, token: token, id: cardId, name: f("name"), mobile: f("mobile"), email: f("email"), ward: f("ward") }) })
+    fetch(api, { method: "POST", body: JSON.stringify({ action: "walkinSubmit", key: key, token: token, id: cardId, name: f("name"), mobile: f("mobile"), email: f("email"), ward: f("ward"), photo: photoData }) })
       .then(function (r) { return r.json(); }).then(function (d) {
         if (!d || !d.ok) { again(friendly(d && d.error)); return; }
         again(); $("doneTitle").textContent = "Almost done, " + f("name").split(/\s+/)[0]; $("doneId").textContent = cardId; show("done");
       }, function () { again("Couldn’t connect. Check your signal and try again."); });
   });
   $("edit").addEventListener("click", function () { show("form"); });
-  $("another").addEventListener("click", function () { ["name", "mobile", "email", "ward"].forEach(function (k) { $(k).value = ""; }); toScan(); });
+  $("another").addEventListener("click", function () { ["name", "mobile", "email", "ward"].forEach(function (k) { $(k).value = ""; }); setPhoto(""); toScan(); });
 
   if (!key || !apiOk(api)) { show("bad"); return; }
   info().then(function (d) { show(d && d.ok ? "scan" : "bad"); }, function () { $("loading").textContent = "Couldn’t connect. Check your signal and reload this page."; });

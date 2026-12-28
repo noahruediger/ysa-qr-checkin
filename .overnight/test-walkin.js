@@ -4,8 +4,9 @@ const assert = require('assert'); const gas = require('./gas-mock');
 let n = 0; function t(name, fn) { fn(); n++; console.log('ok -', name); }
 const HEAD = ['QR ID', 'First Name', 'Last Name', 'Email', 'Phone', 'Ward', 'Checked In', 'Photo URL', 'Walk-in', 'Form Done'];
 const T1 = 'a'.repeat(32), T2 = 'b'.repeat(32), PHOTO = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
-const fresh = () => { const g = gas.load({ Registrants: [HEAD, ['YSA-0001', 'Mia', 'Hale', 'm@x.co', '0411111111', 'W', 'No', '', '', 'Yes']], 'App Settings': [['Setting', 'Value'], ['Walk-in cards printed up to', '20']] }); g._props.REQUIRE_APPROVAL = 'false'; g.K = g.regMac_('WALKIN-SIGNUP'); return g; };
-const sub = (g, o) => g.post(Object.assign({ action: 'walkinSubmit', key: g.K, token: T1, id: 'YSA-A0003', name: 'Sam Lee', mobile: '0412 345 678', email: 'sam@example.com', ward: 'Kenmore' }, o));
+const fresh = () => { const g = gas.load({ Registrants: [HEAD, ['YSA-0001', 'Mia', 'Hale', 'm@x.co', '0411111111', 'W', 'No', '', '', 'Yes']], 'App Settings': [['Setting', 'Value'], ['Walk-in cards printed up to', '20']] }); g._props.REQUIRE_APPROVAL = 'false'; g.K = g.regMac_('WALKIN-SIGNUP'); g.up = 0; g.trashed = [];
+  g.saveWalkinPhoto_ = () => 'https://drive.google.com/file/d/PHOTOPHOTOPHOTOPHOTO000' + (++g.up) + '/view'; g.trashPhoto_ = u => { if (u) g.trashed.push(u.slice(-6, -5)); }; return g; };
+const sub = (g, o) => g.post(Object.assign({ action: 'walkinSubmit', key: g.K, token: T1, id: 'YSA-A0003', name: 'Sam Lee', mobile: '0412 345 678', email: 'sam@example.com', ward: 'Kenmore', photo: PHOTO }, o));
 const tab = g => { const s = g._ss.getSheetByName('Walk-in Sign-ups'); return s ? s._data() : null; };
 const reg = g => g._ss.getSheetByName('Registrants')._data().filter(r => r[0]);
 t('needs the right key, and writes nothing without it', () => { const g = fresh();
@@ -24,7 +25,7 @@ t('same phone can fix it, another phone cannot', () => { const g = fresh(); sub(
   assert.strictEqual(sub(g, { token: T2, name: 'Bad Guy' }).error, 'used'); assert.strictEqual(tab(g)[1][1], 'Samuel Lee'); });
 t('rejects bad cards and bad details', () => { const g = fresh();
   for (const id of ['YSA-0001', 'YSA-A0000', 'YSA-A9999', '=1+1', '']) assert.strictEqual(sub(g, { id }).error, 'notcard');
-  for (const o of [{ name: '' }, { name: '=HYPERLINK("x")' }, { name: 'x'.repeat(81) }, { name: { a: 1 } }, { mobile: '12' }, { mobile: '=1' }, { email: 'nope' }, { email: '=a@b.co' }, { email: '+a@b.co' }, { ward: 'x'.repeat(81) }, { token: '' }]) assert.strictEqual(sub(g, o).ok, false, JSON.stringify(o));
+  for (const o of [{ name: '' }, { name: '=HYPERLINK("x")' }, { name: 'x'.repeat(81) }, { name: { a: 1 } }, { mobile: '12' }, { mobile: '=1' }, { email: 'nope' }, { email: '=a@b.co' }, { email: '+a@b.co' }, { ward: 'x'.repeat(81) }, { token: '' }, { photo: '' }, { photo: 'data:text/html;base64,AAAA' }]) assert.strictEqual(sub(g, o).ok, false, JSON.stringify(o));
   assert.strictEqual(tab(g), null); });
 t('staff activate it: phone, email and ward land on Registrants', () => { const g = fresh(); sub(g);
   const p = g.get({ action: 'walkinPending', id: 'YSA-A0003' }).pending; assert.strictEqual(p.name, 'Sam Lee'); assert.strictEqual(p.phone, '0412 345 678');
@@ -36,4 +37,15 @@ t('works with no self sign-up, and an old app that sends no phone', () => { cons
 t('reset clears the waiting details so the card is blank again', () => { const g = fresh(); sub(g); assert.ok(g.post({ action: 'resetWalkins' }).ok); assert.ok(sub(g, { token: T2 }).ok); });
 t('the link', () => { const g = fresh(); const u = new URL(g.get({ action: 'walkinLink' }).url); assert.ok(u.pathname.endsWith('/walkin.html')); assert.strictEqual(u.searchParams.get('key'), g.K); assert.ok(g.get({ action: 'walkinInfo', key: g.K }).ok);
   assert.ok(new URL(g.get({ action: 'walkinLink', page: 'https://evil.example/register.html' }).url).hostname === 'noahruediger.github.io'); });
+t('selfie: shown to staff, used when activating, replaced ones go to Trash', () => { const g = fresh(); sub(g); sub(g, { id: 'YSA-A0004', name: 'Al Bo' });
+  let w = g.get({ action: 'walkinWaiting' }).waiting; assert.deepStrictEqual(w.map(x => x.id), ['YSA-A0003', 'YSA-A0004']); assert.ok(w[0].photo && w[0].photo !== w[1].photo); assert.ok(!('phone' in w[0]));
+  sub(g, { name: 'Sam L' }); assert.deepStrictEqual(g.trashed, ['1']); assert.notStrictEqual(g.get({ action: 'walkinWaiting' }).waiting[0].photo, w[0].photo);
+  assert.strictEqual(sub(g, { token: T2 }).error, 'used'); assert.strictEqual(g.up, 3, 'a refused card uploads nothing');
+  g.post({ action: 'registerWalkin', id: 'YSA-A0003', name: 'Sam L', photo: '' }); assert.ok(String(reg(g)[2][7]).includes('0003')); assert.deepStrictEqual(g.trashed, ['1']);
+  g.post({ action: 'registerWalkin', id: 'YSA-A0004', name: 'Al Bo', photo: PHOTO }); assert.ok(String(reg(g)[3][7]).includes('0004')); assert.deepStrictEqual(g.trashed, ['1', '2']);
+  assert.deepStrictEqual(g.get({ action: 'walkinWaiting' }).waiting, []); });
+t('delete a waiting sign-up; an activated one is safe', () => { const g = fresh(); sub(g); assert.ok(g.post({ action: 'walkinClear', id: 'YSA-A0003' }).ok); assert.deepStrictEqual(g.trashed, ['1']); assert.ok(sub(g, { token: T2 }).ok);
+  g.post({ action: 'registerWalkin', id: 'YSA-A0003', name: 'Sam Lee' }); assert.strictEqual(g.post({ action: 'walkinClear', id: 'YSA-A0003' }).ok, false); assert.strictEqual(reg(g).length, 3); });
+t('public key cannot see or clear the waiting list', () => { const g = fresh(); g._props.ACCESS_CODE = 'secret'; sub(g); for (const a of ['walkinWaiting', 'walkinPhoto']) assert.strictEqual(g.get({ action: a, id: 'YSA-A0003', key: g.K }).error, 'locked'); assert.strictEqual(g.post({ action: 'walkinClear', id: 'YSA-A0003', key: g.K }).error, 'locked'); });
+t('the tab made before selfies gets its new column', () => { const g = fresh(); sub(g); const d = tab(g); d[0][10] = ''; sub(g, { id: 'YSA-A0004' }); assert.strictEqual(tab(g)[0][10], 'Photo URL'); });
 console.log(n + ' walk-in tests passed');

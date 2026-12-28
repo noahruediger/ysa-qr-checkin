@@ -1589,7 +1589,14 @@
   .walkin-print-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--ink-soft); }
   .walkin-print-grid .text-input { width: 100%; }
   .walkin-print-range { font-size: 12px; color: var(--ink-soft); }
-  .walkin-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .walkin-waiting { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .walkin-wait-card { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 10px; border-radius: var(--radius-m); border: 1.5px solid var(--warning); background: var(--surface); color: var(--ink); font: inherit; text-align: center; cursor: pointer; min-width: 0; }
+  .walkin-wait-card:hover { border-color: var(--accent); }
+  .walkin-wait-card .avatar { width: 92px; height: 92px; font-size: 28px; }
+  .walkin-wait-name { font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }
+  .walkin-wait-meta { font-size: 12px; color: var(--muted); }
+  .walkin-wait-go { font-size: 13px; font-weight: 600; color: var(--accent-ink); }
+  .walkin-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
   .walkin-stat {
     display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center;
     padding: 10px 6px; border-radius: var(--radius-m); background: var(--surface-2); border: 1px solid var(--line);
@@ -2568,7 +2575,7 @@
       var onServer = byId(state.registrants, id);
       if (onServer && onServer.fromServer) { w.synced = true; saveLocalWalkins(); return; }
       walkinSending[id] = true;
-      apiPost({ action: "registerWalkin", id: w.id, name: w.name, ward: w.ward || "", phone: w.phone || "", email: w.email || "", photo: w.photo || "", at: w.at })
+      apiPost({ action: "registerWalkin", id: w.id, name: w.name, ward: w.ward || "", phone: w.phone || "", email: w.email || "", photo: w.selfPhoto ? "" : w.photo || "", at: w.at })
         .then(function (res) {
           walkinSending[id] = false;
           if (res && res.ok) { w.synced = true; saveLocalWalkins(); }
@@ -3535,7 +3542,7 @@
       shareStep: 0,           // Settings "Share QR code": 0 closed | 1 app website | 2 Sheet setup link
       walkinStart: null,       // blank-card print form (null = suggest the next unused number)
       walkinCount: null,
-      walkinsTab: "list",      // Other > Walk-ins: "list" (signed up) | "print" (blank cards)
+      walkinsTab: "list",      // Other > Walk-ins: "list" (live dashboard) | "print" (blank cards) | "qr"
       walkinToast: "",
       walkinResetNote: "",     // confirmation after resetting scanned walk-in cards
       confirm: null            // { id, next } while the pickup confirmation prompt is open
@@ -4765,8 +4772,27 @@
       w.looking = false;
       var p = d && d.ok && d.pending;
       if (p) { w.self = p; ["name", "phone", "email", "ward"].forEach(function (k) { if (!w[k]) w[k] = p[k] || ""; }); }
+      if (p && p.photo) loadWalkinSelfie({ id: w.id, photo: p.photo }, function (uri) {
+        if (view.walkin !== w || w.photo) return;
+        if (uri) { w.photo = uri; w.selfPhoto = true; } else p.photoFailed = true;
+        renderKeepingField();
+      });
       renderKeepingField();
     }).catch(function () { if (view.walkin === w) { w.looking = false; renderKeepingField(); } });
+  }
+  // Wrong card, or not a real sign-up: throw their details away so the card is blank again. Asks for a second tap.
+  function clearWaiting() {
+    var w = view.walkin;
+    if (!w || w.saving) return;
+    if (!w.clearAsk) { w.clearAsk = true; renderKeepingScroll(); return; }
+    w.saving = true; w.error = ""; render();
+    apiPost({ action: "walkinClear", id: w.id }).then(function (res) {
+      w.saving = false; w.clearAsk = false;
+      if (res && res.ok) {
+        walkinWaiting = (walkinWaiting || []).filter(function (x) { return x.id !== w.id; });
+        if (view.walkin === w) cancelWalkin();
+      } else { w.error = "Couldn’t clear it — " + friendlyErr(res && res.error); render(); }
+    }).catch(function (err) { w.saving = false; w.clearAsk = false; w.error = "Couldn’t clear it — " + friendlyErr(err); render(); });
   }
   function renderKeepingField() {
     var a = document.activeElement, id = a && a.id, pos = null;
@@ -4796,6 +4822,7 @@
         c.width = cw; c.height = ch;
         c.getContext("2d").drawImage(img, 0, 0, cw, ch);
         w.photo = c.toDataURL("image/jpeg", 0.78);
+        w.selfPhoto = false;
         w.photoBusy = false;
         render();
       };
@@ -4814,10 +4841,11 @@
     var digits = w.phone.replace(/\D/g, "").length;
     if (w.phone && (!/^[0-9+\-().\s]+$/.test(w.phone) || digits < 8 || digits > 15)) { w.error = "Check the phone number."; render(); return; }
     if (w.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(w.email)) { w.error = "Check the email address."; render(); return; }
+    if (!w.photo && w.self && w.self.photo && !w.self.photoFailed) { w.error = "Their photo is still loading. Try again in a second."; render(); return; }
     if (!w.photo) { w.error = "Take a photo of them first — it's how security can identify them later."; render(); return; }
     if (byId(state.registrants, w.id)) { w.error = w.id + " is already linked to someone. Give them a different blank card."; render(); return; }
 
-    var rec = { id: w.id, name: w.name, phone: w.phone, email: w.email, ward: w.ward, photo: w.photo, at: nowTime(), synced: false };
+    var rec = { id: w.id, name: w.name, phone: w.phone, email: w.email, ward: w.ward, photo: w.photo, selfPhoto: !!w.selfPhoto, at: nowTime(), synced: false };
     var finish = function (serverReg) {
       localWalkins[rec.id] = rec;
       saveLocalWalkins();
@@ -4834,7 +4862,7 @@
     if (!BACKEND_URL) { finish(null); return; }
     w.saving = true; w.error = ""; render();
     setConnStatus("Saving walk-in…", false);
-    apiPost({ action: "registerWalkin", id: rec.id, name: rec.name, phone: rec.phone, email: rec.email, ward: rec.ward, photo: rec.photo, at: rec.at })
+    apiPost({ action: "registerWalkin", id: rec.id, name: rec.name, phone: rec.phone, email: rec.email, ward: rec.ward, photo: rec.selfPhoto ? "" : rec.photo, at: rec.at })
       .then(function (res) {
         if (res && res.ok) {
           rec.synced = true;
@@ -4951,10 +4979,64 @@
   function walkinsTabsHtml() {
     var t = view.walkinsTab;
     return '<div class="tabs">' +
-      '<button class="tab-btn' + (t === "list" ? ' active' : '') + '" data-action="walkinsTab" data-tab="list" type="button">Signed up</button>' +
+      '<button class="tab-btn' + (t === "list" ? ' active' : '') + '" data-action="walkinsTab" data-tab="list" type="button">Live</button>' +
       '<button class="tab-btn' + (t === "print" ? ' active' : '') + '" data-action="walkinsTab" data-tab="print" type="button">Print blank cards</button>' +
       '<button class="tab-btn' + (t === "qr" ? ' active' : '') + '" data-action="walkinsTab" data-tab="qr" type="button">Sign-up QR</button>' +
     '</div>';
+  }
+
+  // ---------- Other > Walk-ins > Live ----------
+  // People who sent their details on their own phone and are waiting for staff to activate their card.
+  // Asked for every few seconds while the Walk-ins page is open.
+  var walkinWaiting = null, walkinWaitErr = "", walkinWaitTimer = null, walkinSelfies = {};   // selfies: id + photo code -> data URI
+  function walkinWaitingList() { return (walkinWaiting || []).filter(function (w) { return !byId(state.registrants, w.id); }); }
+  function onWalkinsPage() { return view.screen === "tab" && view.activeTab === "other" && view.otherPage === "walkins"; }
+  function watchWalkins() {
+    if (walkinWaitTimer || !BACKEND_URL || !onWalkinsPage()) return;
+    var again = function () { walkinWaitTimer = setTimeout(function () { walkinWaitTimer = null; watchWalkins(); }, 5000); };
+    walkinWaitTimer = 1;
+    if (document.hidden) { again(); return; }
+    trackedFetch(apiUrl({ action: "walkinWaiting" })).then(function (d) {
+      if (!d || !d.ok) throw (d && d.error) || "no answer";
+      return { list: d.waiting || [], err: "" };
+    }).catch(function (e) { return { list: walkinWaiting, err: friendlyErr(e && e.message || e) }; }).then(function (res) {
+      again();
+      var same = JSON.stringify(res.list) === JSON.stringify(walkinWaiting) && res.err === walkinWaitErr;
+      walkinWaiting = res.list; walkinWaitErr = res.err;
+      if (!same && onWalkinsPage() && view.walkinsTab !== "print") renderKeepingScroll();
+    });
+  }
+  var walkinSelfieWait = {};   // callbacks for a photo already on its way
+  function loadWalkinSelfie(w, done) {
+    var k = w.id + w.photo;
+    if (!w.photo) return;
+    if (walkinSelfies[k]) { done(walkinSelfies[k]); return; }
+    if (walkinSelfieWait[k]) { walkinSelfieWait[k].push(done); return; }
+    walkinSelfieWait[k] = [done];
+    var finish = function (uri) { var fns = walkinSelfieWait[k]; delete walkinSelfieWait[k]; if (uri) walkinSelfies[k] = uri; fns.forEach(function (f) { f(uri); }); };
+    trackedFetch(apiUrl({ action: "walkinPhoto", id: w.id })).then(function (d) { return d && d.ok && d.dataUri || null; }, function () { return null; }).then(finish);
+  }
+  function loadWaitingSelfies() {
+    walkinWaitingList().forEach(function (w) {
+      if (walkinSelfies[w.id + w.photo + "x"] > 2) return;
+      loadWalkinSelfie(w, function (uri) {
+        if (!uri) walkinSelfies[w.id + w.photo + "x"] = (walkinSelfies[w.id + w.photo + "x"] || 0) + 1;
+        var box = uri && document.querySelector('.walkin-wait-card[data-id="' + w.id + '"] .avatar');
+        if (box && !box.querySelector("img")) { var img = new Image(); img.alt = ""; img.src = uri; box.appendChild(img); }
+      });
+    });
+  }
+  function walkinWaitingHtml() {
+    var list = walkinWaitingList();
+    return '<div class="slot-head' + (list.length ? '' : ' is-complete') + '"><span class="slot-time">Waiting to be activated</span>' +
+        '<span class="slot-count"><span class="slot-count-num">' + (walkinWaiting ? list.length : '&hellip;') + '</span><span class="slot-count-label">updates by itself</span></span></div>' +
+      (walkinWaitErr ? '<div class="field-error">Couldn’t update this list — ' + esc(walkinWaitErr) + ' Trying again.</div>' : '') +
+      (list.length ? '<div class="walkin-waiting">' + list.map(function (w) {
+        return '<button class="walkin-wait-card" data-action="openWaiting" data-id="' + esc(w.id) + '" type="button">' + avatarHtml({ id: w.id, name: w.name }) +
+          '<span class="walkin-wait-name">' + esc(w.name) + '</span><span class="walkin-wait-meta"><span class="mono">' + esc(w.id) + '</span>' + (w.ward ? '<br>' + esc(w.ward) : '') + '<br>' + esc(w.at) + '</span>' +
+          '<span class="walkin-wait-go">Check &amp; activate</span></button>';
+      }).join("") + '</div>'
+      : '<div class="empty-note">' + (!BACKEND_URL ? 'Connect to the Sheet to see walk-ins who sign up on their own phone.' : walkinWaiting ? 'Nobody is waiting. When a walk-in fills in their details on their phone, they show up here.' : 'Loading&hellip;') + '</div>');
   }
 
   // ---------- Other > Walk-ins > Sign-up QR ----------
@@ -4978,7 +5060,7 @@
     if (!s.url) return '<div class="card reg-qr-card"><div class="reg-wait">Making the sign-up QR&hellip;</div></div>';
     return '<div class="card reg-qr-card">' +
       '<div class="reg-qr-title">Walk-ins fill in their own details</div>' +
-      '<p class="reg-qr-sub">Give them a blank card. They scan this with their phone, scan the card, and type their name, mobile and email. The card stays switched off until you scan it here and tap Activate card.</p>' +
+      '<p class="reg-qr-sub">Give them a blank card. They scan this with their phone, scan the card, type their name, mobile and email, and take a selfie. They show up under Live. The card stays switched off until you tap Activate card.</p>' +
       '<div class="reg-qr-box" id="walkinQrBox"></div>' +
       '<div class="reg-link-row"><input class="text-input mono" id="walkinLinkField" type="text" readonly value="' + esc(s.url) + '" aria-label="Sign-up link">' +
         '<button class="btn" data-action="copyWalkinLink" type="button">Copy link</button></div>' +
@@ -4995,7 +5077,7 @@
     box.classList.remove("is-fold", "is-duplex", "no-cut");
     box.innerHTML = '<div class="print-page walkin-sign"><div class="ws-event">Brisbane YSA Convention</div><div class="ws-title">Walk-in sign-up</div>' +
       '<img class="ws-qr" alt="" src="' + makeQrCanvas(walkinLinkState.url, 1200, "L").toDataURL("image/png") + '">' +
-      '<ol class="ws-steps"><li>Get a blank card from the desk.</li><li>Scan this QR code with your phone camera.</li><li>Scan your card on the page, then fill in your details.</li><li>Take the card back to the desk to get it activated.</li></ol></div>';
+      '<ol class="ws-steps"><li>Get a blank card from the desk.</li><li>Scan this QR code with your phone camera.</li><li>Scan your card on the page, then fill in your details and take a selfie.</li><li>Take the card back to the desk to get it activated.</li></ol></div>';
     var img = box.querySelector("img");
     var go = function () { document.body.classList.add("printing"); window.print(); };
     if (img.complete) go(); else img.onload = go;
@@ -5009,10 +5091,11 @@
     var codes = state.registrants.filter(function (r) { return isWalkinCode(r.id); });
     codes.forEach(function (r) { var n = walkinNum(r.id); if (n > printedTo) printedTo = n; });
     var used = codes.filter(function (r) { var n = walkinNum(r.id); return n >= 1 && n <= printedTo; }).length;
-    var left = Math.max(0, printedTo - used);
+    var waiting = walkinWaitingList().length, left = Math.max(0, printedTo - used - waiting);
     return '<div class="walkin-stats">' +
       '<div class="walkin-stat is-printed"><span class="walkin-stat-num mono">' + printedTo + '</span><span class="walkin-stat-label">Cards printed</span></div>' +
-      '<div class="walkin-stat"><span class="walkin-stat-num mono">' + used + '</span><span class="walkin-stat-label">Signed up</span></div>' +
+      '<div class="walkin-stat' + (waiting ? ' is-empty' : '') + '"><span class="walkin-stat-num mono">' + waiting + '</span><span class="walkin-stat-label">Waiting</span></div>' +
+      '<div class="walkin-stat"><span class="walkin-stat-num mono">' + used + '</span><span class="walkin-stat-label">Activated</span></div>' +
       '<div class="walkin-stat' + (printedTo && !left ? ' is-empty' : '') + '"><span class="walkin-stat-num mono">' + left + '</span><span class="walkin-stat-label">Blank left</span></div>' +
       '<div class="walkin-stats-range mono">' +
         (printedTo ? walkinCode(1) + '&ndash;' + walkinCode(printedTo) + ' printed &middot; next ' + walkinCode(printedTo + 1)
@@ -7878,9 +7961,9 @@
         var wPending = walkins.filter(function (r) { return localWalkins[r.id] && !localWalkins[r.id].synced && BACKEND_URL; }).length;
         body = walkinStatsHtml() + walkinsTabsHtml() +
           (view.walkinResetNote ? '<div class="toast" role="status">' + esc(view.walkinResetNote) + '</div>' : '') +
-          '<div class="walkin-tools">' + walkinPreviewHtml() + walkinResetHtml() + '</div>' +
+          walkinWaitingHtml() +
           (walkins.length
-          ? '<div class="slot-head"><span class="slot-time">Total walk-ins</span>' +
+          ? '<div class="slot-head"><span class="slot-time">Activated</span>' +
               '<span class="slot-count"><span class="slot-count-num">' + walkins.length + '</span><span class="slot-count-label">' + wCheckedIn + ' checked in</span></span>' +
             '</div>' +
             (wPending ? '<div class="pickup-summary"><span>' + wPending + ' saved on this phone only &mdash; will send to the Sheet when it reconnects</span></div>' : '') +
@@ -7892,7 +7975,7 @@
                 (r.lost ? ' &middot; <span style="color:var(--critical)">&#128680; lost</span>' : '');
               return rowHtml(r, meta);
             }).join("") + '</div>'
-          : '<div class="empty-note">No walk-ins yet. Print blank cards, then scan one to sign someone up.</div>');
+          : '<div class="empty-note">No cards activated yet.</div>');
       } else if (view.otherPage === "teams") {
         var teamMap = {};
         state.registrants.forEach(function (r) {
@@ -7944,6 +8027,8 @@
       });
       if (view.otherPage === "walkins") {
         bindWalkinQr();
+        loadWaitingSelfies();
+        watchWalkins();
         renderWalkinCardPreview();
         requestAnimationFrame(function () {
           if (view.otherPage === "walkins" && document.getElementById("walkinCardPreview")) renderWalkinCardPreview();
@@ -8542,7 +8627,7 @@
             '<span class="walkin-code-label">Blank card</span>' +
             '<span class="walkin-code-id mono">' + esc(wk.id) + '</span>' +
           '</div>' +
-          (wk.self ? '<div class="reg-banner is-done" role="status"><strong>They filled this in themselves</strong><span>Sent ' + esc(wk.self.at) + '. Check it, take their photo, then activate the card and give them a lanyard.</span></div>'
+          (wk.self ? '<div class="reg-banner is-done" role="status"><strong>They filled this in themselves</strong><span>Sent ' + esc(wk.self.at) + '. Check the photo is them, activate the card, then give them a lanyard.</span></div>'
             : wk.looking ? '<div class="walkin-note">Checking if they filled in their details&hellip;</div>' : '') +
           '<label class="walkin-field">Full name (as they wrote it on the card)' +
             '<input class="text-input" id="walkinName" type="text" autocomplete="off" autocapitalize="words" maxlength="80" value="' + esc(wk.name) + '">' +
@@ -8559,7 +8644,7 @@
           '<div class="walkin-photo">' +
             '<div class="walkin-photo-preview">' + photoInner + '</div>' +
             '<div class="walkin-photo-text">' +
-              '<span>' + (wk.photo ? 'Photo taken. Retake it if their face isn’t clear.' : 'Take a clear photo of their face — security uses it to identify them.') + '</span>' +
+              '<span>' + (wk.selfPhoto ? 'They took this photo. Retake it if it isn’t them or isn’t clear.' : wk.photo ? 'Photo taken. Retake it if their face isn’t clear.' : wk.self && wk.self.photo && !wk.self.photoFailed ? 'Loading the photo they took&hellip;' : 'Take a clear photo of their face — security uses it to identify them.') + '</span>' +
               '<label class="btn btn-sm" for="walkinPhotoInput" style="align-self:flex-start">' + (wk.photo ? 'Retake photo' : 'Take photo') + '</label>' +
               '<input class="walkin-photo-input" id="walkinPhotoInput" type="file" accept="image/*" capture="environment">' +
             '</div>' +
@@ -8568,6 +8653,7 @@
           '<button class="btn btn-primary btn-block btn-lg" data-action="saveWalkin" type="button"' + (wk.saving || wk.photoBusy ? ' disabled' : '') + '>' +
             (wk.saving ? 'Saving&hellip;' : wk.self ? 'Activate card' : 'Sign them up') +
           '</button>' +
+          (wk.self ? '<button class="btn btn-block" data-action="clearWaiting" type="button"' + (wk.saving ? ' disabled' : '') + '>' + (wk.clearAsk ? 'Tap again to delete their details' : 'Wrong card? Delete their details') + '</button>' : '') +
           '<div class="walkin-note">After this, scanning ' + esc(wk.id) + ' brings up their name and photo like any other lanyard.</div>' +
         '</div>';
 
@@ -9048,6 +9134,8 @@
       else if (action === "askResetCheckins") { view.resetNote = ""; view.confirm = { kind: "resetCheckins" }; render(); }
       else if (action === "askResetWalkins") { view.confirm = { kind: "resetWalkins", typed: "" }; render(); }
       else if (action === "printBlankCards") printBlankCards();
+      else if (action === "openWaiting") openWalkin(t.getAttribute("data-id"));
+      else if (action === "clearWaiting") clearWaiting();
       else if (action === "printWalkinSign") printWalkinSign();
       else if (action === "walkinLinkRetry") { walkinLinkState = {}; render(); }
       else if (action === "copyWalkinLink") {

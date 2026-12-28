@@ -49,6 +49,9 @@ function registerWalkin_(body) {
     try { photoUrl = saveWalkinPhoto_(body.photo, id, name); }
     catch (err) { photoUrl = ''; } // still sign them up; the photo can be added to the Sheet by hand
   }
+  var selfie = walkinSelfPhotoUrl_(id);   // WalkinSelf.gs: the photo they took themselves
+  if (!photoUrl) photoUrl = selfie;
+  else if (selfie) trashPhoto_(selfie);   // staff retook it
 
   var parts = name.split(' ');
   var first = parts.shift();
