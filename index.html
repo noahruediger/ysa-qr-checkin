@@ -696,6 +696,8 @@
   }
   .avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .lookup-item.has-avatar { flex-direction: row; align-items: center; gap: 10px; }
+  .lookup-icon { flex: none; width: 38px; height: 38px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; background: var(--accent-tint); color: var(--accent-ink); }
+  .lookup-icon svg { width: 21px; height: 21px; }
   .lookup-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
   .lost-row-info.has-avatar { flex-direction: row; align-items: center; gap: 10px; }
   .id-row-main { display: flex; align-items: center; gap: 12px; min-width: min(220px, 100%); flex: 1 1 220px; }
@@ -5997,6 +5999,18 @@
   }
 
   var pickupTyping = false, followTyping = false;
+  // Line icons for the Other tab, same style as the menu.
+  var OTHER_ICONS = {
+    signup: '<circle cx="10" cy="8" r="3.4"/><path d="M3.5 20c0-3.6 2.9-6.5 6.5-6.5 1.3 0 2.5.4 3.5 1"/><path d="M18 14v6M15 17h6"/>',
+    notready: '<path d="M8 3l4 6 4-6"/><rect x="6" y="9" width="12" height="12" rx="1.6"/><path d="M10 13l4 4M14 13l-4 4"/>',
+    lanyardqr: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2h-2zM20 14v2M18 18h2v2M14 20h1"/>',
+    followups: '<path d="M6 21V4"/><path d="M6 4.5h11.5l-2.5 4 2.5 4H6"/>',
+    airport: '<path d="M12 3c-.9 0-1.5 1-1.5 2.3V9L3 13.5V15l7.5-2v4.5L8.5 19v1.3L12 19.5l3.5.8V19l-2-1.5V13l7.5 2v-1.5L13.5 9V5.3C13.5 4 12.9 3 12 3z"/>',
+    dietary: '<path d="M6 3v5a2.5 2.5 0 0 0 5 0V3M8.5 3v18"/><path d="M17.5 21v-7.5M17.5 13.5H15V8c0-2.8 1-5 2.5-5z"/>',
+    teams: '<circle cx="12" cy="8" r="2.8"/><path d="M7 19c0-2.8 2.2-5 5-5s5 2.2 5 5"/><circle cx="5" cy="10" r="2"/><path d="M2 17.5c0-1.8 1.2-3.2 2.8-3.5"/><circle cx="19" cy="10" r="2"/><path d="M22 17.5c0-1.8-1.2-3.2-2.8-3.5"/>',
+    walkins: '<circle cx="13" cy="4.5" r="1.8"/><path d="M9 21l2.5-6-2-2.5L11 8l3 1 1.5 2.5L18 12.5"/><path d="M11 8L7.5 10 7 13M11.5 15l3 2 1 4"/>'
+  };
+  function otherIcon(k) { return '<span class="lookup-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + OTHER_ICONS[k] + '</svg></span>'; }
   function setOtherPage(page) { view.otherPage = page; view.pickupSearch = ""; view.followSearch = ""; pickupTyping = false; followTyping = false; render(); }
 
   function otherBack() { view.otherPage = null; view.lanyardScanId = null; view.lanyardLastDone = null; render(); }
@@ -7722,38 +7736,46 @@
         el.innerHTML =
           '<h2 class="screen-title">Other</h2>' +
           '<div class="lanyard-list">' +
-            '<button class="lookup-item" data-action="openSignup" type="button">' +
+            '<button class="lookup-item has-avatar" data-action="openSignup" type="button">' +
+              otherIcon("signup") + '<span class="lookup-text">' +
               '<span class="lookup-name">Sign someone up</span>' +
               '<span class="lookup-meta">Not on the list? Add them here, or show a QR for their phone</span>' +
-            '</button>' +
-            '<button class="lookup-item" data-action="otherPage" data-page="notready" type="button">' +
+            '</span></button>' +
+            '<button class="lookup-item has-avatar" data-action="otherPage" data-page="notready" type="button">' +
+              otherIcon("notready") + '<span class="lookup-text">' +
               '<span class="lookup-name">No lanyard yet</span>' +
               '<span class="lookup-meta">' + lanyardMissing().length + ' people without a lanyard printed and attached</span>' +
-            '</button>' +
-            '<button class="lookup-item" data-action="otherPage" data-page="lanyardqr" type="button">' +
+            '</span></button>' +
+            '<button class="lookup-item has-avatar" data-action="otherPage" data-page="lanyardqr" type="button">' +
+              otherIcon("lanyardqr") + '<span class="lookup-text">' +
               '<span class="lookup-name">Lanyard QR codes</span>' +
               '<span class="lookup-meta">' + lanyardQrCounts().done + ' of ' + lanyardQrCounts().total + ' QR codes in lanyards &middot; scan to mark</span>' +
-            '</button>' +
-            '<button class="lookup-item" data-action="otherPage" data-page="followups" type="button">' +
+            '</span></button>' +
+            '<button class="lookup-item has-avatar" data-action="otherPage" data-page="followups" type="button">' +
+              otherIcon("followups") + '<span class="lookup-text">' +
               '<span class="lookup-name">Follow-ups</span>' +
               '<span class="lookup-meta">' + state.registrants.filter(function (r) { return r.issues && r.issues.length; }).length + ' flagged people to follow up</span>' +
-            '</button>' +
-            '<button class="lookup-item" data-action="otherPage" data-page="airport" type="button">' +
+            '</span></button>' +
+            '<button class="lookup-item has-avatar" data-action="otherPage" data-page="airport" type="button">' +
+              otherIcon("airport") + '<span class="lookup-text">' +
               '<span class="lookup-name">Airport pickup list</span>' +
               '<span class="lookup-meta">' + pickupCount + ' need a pickup</span>' +
-            '</button>' +
-            '<button class="lookup-item" data-action="otherPage" data-page="dietary" type="button">' +
+            '</span></button>' +
+            '<button class="lookup-item has-avatar" data-action="otherPage" data-page="dietary" type="button">' +
+              otherIcon("dietary") + '<span class="lookup-text">' +
               '<span class="lookup-name">Dietary requirements</span>' +
               '<span class="lookup-meta">' + dietCount + ' with a requirement</span>' +
-            '</button>' +
-            '<button class="lookup-item" data-action="otherPage" data-page="teams" type="button">' +
+            '</span></button>' +
+            '<button class="lookup-item has-avatar" data-action="otherPage" data-page="teams" type="button">' +
+              otherIcon("teams") + '<span class="lookup-text">' +
               '<span class="lookup-name">Team rosters</span>' +
               '<span class="lookup-meta">' + teamGroupCount + ' teams</span>' +
-            '</button>' +
-            '<button class="lookup-item" data-action="otherPage" data-page="walkins" type="button">' +
+            '</span></button>' +
+            '<button class="lookup-item has-avatar" data-action="otherPage" data-page="walkins" type="button">' +
+              otherIcon("walkins") + '<span class="lookup-text">' +
               '<span class="lookup-name">Walk-ins</span>' +
               '<span class="lookup-meta">' + walkinCountAll + ' signed up on the day</span>' +
-            '</button>' +
+            '</span></button>' +
           '</div>';
         return;
       }
