@@ -4,7 +4,8 @@ const assert = require('assert');
 const gas = require('./gas-mock');
 const fixture = require('./fixture.json');
 function fresh() { return gas.load(JSON.parse(JSON.stringify(fixture))); }
-let n = 0; function t(name, fn) { fn(); n++; console.log('ok -', name); }
+let n = 0, bad = 0; function t(name, fn) { try { fn(); n++; console.log('ok -', name); } catch (e) { bad++; console.log('FAIL -', name, '|', e.message.split('\n')[0], (e.stack.match(/test-backend.js:\d+/)||[])[0]); } }
+process.on('exit', () => { if (bad) process.exitCode = 1; });
 
 t('list returns registrants + rev', () => {
   const g = fresh(); const r = g.get({ action: 'list' });
@@ -72,9 +73,10 @@ t('busy lock answers JSON', () => {
 t('audit: by columns + Log tab', () => {
   const g = fresh();
   g.post({ action: 'markTask', id: 'YSA-0001', task: 'pack', value: true, by: 'Ella', deviceId: 'D1' });
+  assert.ok(!g.post({ action: 'markTask', id: 'YSA-0001', task: 'fobgiven', value: true, by: 'Ella', deviceId: 'D1' }).registrant.checkedIn);
   const r = g.post({ action: 'markTask', id: 'YSA-0001', task: 'shirt', value: true, by: 'Noah', deviceId: 'D2' }).registrant;
   assert.ok(r.checkedIn); assert.strictEqual(r.checkedInBy, 'Noah'); assert.strictEqual(r.packGivenBy, 'Ella');
-  const log = g._ss.getSheetByName('Log')._data(); assert.strictEqual(log.length, 3); assert.strictEqual(log[1][1], 'Ella');
+  const log = g._ss.getSheetByName('Log')._data(); assert.strictEqual(log.length, 4); assert.strictEqual(log[1][1], 'Ella');
   const l = g.post({ action: 'setLost', id: 'YSA-0002', value: true, by: 'Sec' }).registrant; assert.strictEqual(l.lostBy, 'Sec');
   assert.strictEqual(g.get({ action: 'rev' }).lost[0].by, 'Sec');
 });
@@ -108,6 +110,7 @@ t('reset check-in data clears check-ins, packs, shirts and pickups (Admin only),
   g.post({ action: 'setStaffAccess', deviceId: 'DA', target: 'DB', status: 'Approved' });
   g.post({ action: 'checkin', id: 'YSA-0001', deviceId: 'DB', by: 'Helper' });
   g.post({ action: 'markTask', id: 'YSA-0002', task: 'pack', value: true, deviceId: 'DB' });
+  g.post({ action: 'markTask', id: 'YSA-0002', task: 'fobgiven', value: true, deviceId: 'DB' });
   g.post({ action: 'markTask', id: 'YSA-0002', task: 'shirt', value: true, deviceId: 'DB' });
   g.post({ action: 'markPickedUp', id: 'YSA-0003', value: true, deviceId: 'DB' });
   g.post({ action: 'setLost', id: 'YSA-0004', value: true, deviceId: 'DB' });
@@ -175,7 +178,7 @@ t('admin: fixStampColumns + buildDashboard run', () => {
 t('approvals: first phone is Admin, others wait until approved', () => {
   const g = fresh();
   const first = g.post({ action: 'registerStaff', deviceId: 'D1', name: 'Noah', role: 'Other' });
-  assert.strictEqual(first.me.status, 'Approved'); assert.strictEqual(first.me.role, 'Admin');
+  assert.strictEqual(first.me.status, 'Approved'); assert.strictEqual(first.me.role, 'Super Admin');
   assert.ok(g.get({ action: 'list', deviceId: 'D1' }).ok);
   // unknown phone: told to sign up; nothing readable
   assert.strictEqual(g.get({ action: 'list', deviceId: 'DX' }).error, 'unregistered');
@@ -205,6 +208,89 @@ t('approvals: first phone is Admin, others wait until approved', () => {
   assert.strictEqual(g.post({ action: 'setStaffAccess', deviceId: 'D1', target: 'D1', status: 'Denied' }).error, 'last admin');
   const staff = g.get({ action: 'staff', deviceId: 'D1' }).staff;
   assert.strictEqual(staff.find(x => x.deviceId === 'D2').approvedBy, 'Denied by Noah');
+});
+t('super admin: only they approve; Admins can approve only while there is no Super Admin', () => {
+  const head = ['Name', 'Role', 'Device', 'First Connected', 'Last Seen', 'Device ID', 'Last Active', 'Status', 'Approved By', 'Approved At'];
+  const row = (n, role, id, st) => [n, role, 'Mac', '', '', id, '', st, '', ''];
+  const g = gas.load(Object.assign(JSON.parse(JSON.stringify(fixture)), { Staff: [head, row('Noah', 'Super Admin', 'S', 'Approved'), row('Ella', 'Admin', 'A', 'Approved'), row('New', 'Coordinator', 'N', 'Pending')] }));
+  const set = b => g.post(Object.assign({ action: 'setStaffAccess' }, b));
+  assert.strictEqual(set({ deviceId: 'A', target: 'N', status: 'Approved' }).error, 'super admin only');
+  assert.strictEqual(set({ deviceId: 'A', target: 'A', role: 'Super Admin' }).error, 'super admin only');
+  assert.ok(set({ deviceId: 'S', target: 'N', status: 'Approved', role: 'Logistics' }).ok);
+  assert.strictEqual(set({ deviceId: 'S', target: 'S', role: 'Admin' }).error, 'last admin');
+  assert.ok(set({ deviceId: 'S', target: 'A', role: 'Super Admin' }).ok);
+  assert.ok(set({ deviceId: 'A', target: 'S', role: 'Admin' }).ok);
+  assert.ok(g.post({ action: 'resetPrinted', deviceId: 'S' }).ok, 'Admin keeps resets');
+  g.post({ action: 'registerStaff', deviceId: 'Z', name: 'Zed', role: 'Super Admin' });
+  assert.strictEqual(g.get({ action: 'staffStatus', deviceId: 'Z' }).me.role, '', 'cannot ask for Super Admin');
+  const g2 = gas.load(Object.assign(JSON.parse(JSON.stringify(fixture)), { Staff: [head, row('Ella', 'Admin', 'A', 'Approved'), row('New', 'Other', 'N', 'Pending')] }));
+  assert.ok(g2.post({ action: 'setStaffAccess', deviceId: 'A', target: 'N', status: 'Approved' }).ok);
+  assert.strictEqual(g2.post({ action: 'setStaffAccess', deviceId: 'A', target: 'A', role: 'Super Admin' }).error, 'super admin only');
+});
+t('check-in needs only what applies: no fob off-site, no shirt without an order', () => {
+  const head = ['QR ID','First Name','Last Name','Ticket','Shirts Ordered','T-Shirt Colour','T-Shirt Size','Gender'];
+  const g = gas.load({ Registrants: [head, ['YSA-0001','A','A','Off-site','','','','Male'], ['YSA-0002','B','B','On-site','','','','Female'], ['YSA-0003','C','C','Off-site',2,'Black x1 & White x1','M','Male']] });
+  const tick = (id, task) => g.post({ action: 'markTask', id, task, value: true }).registrant;
+  assert.ok(tick('YSA-0001', 'pack').checkedIn);
+  assert.ok(!tick('YSA-0002', 'pack').checkedIn); assert.ok(tick('YSA-0002', 'fobgiven').checkedIn);
+  assert.ok(!tick('YSA-0003', 'pack').checkedIn); const c = tick('YSA-0003', 'shirt'); assert.ok(c.checkedIn);
+  assert.strictEqual(c.shirtsOrdered, '2'); assert.strictEqual(c.gender, 'Male');
+});
+t('ticking attached also marks printed; fob labelled starts blank', () => {
+  const g = fresh(); const before = g.get({ action: 'list' }).registrants.find(x => x.id === 'YSA-0004'); assert.strictEqual(before.fobLabelled, false);
+  g.post({ action: 'markTask', id: 'YSA-0004', task: 'printed', value: false });
+  const r = g.post({ action: 'markTask', id: 'YSA-0004', task: 'qr', value: true }).registrant;
+  assert.ok(r.qrPrinted && r.qrInserted && !r.checkedIn);
+  assert.ok(g.post({ action: 'markTask', id: 'YSA-0001', task: 'foblabel', value: true }).registrant.fobLabelled);
+});
+t('writes leave formula columns between them alone', () => {
+  const head = ['QR ID','First Name','Checked In','Temple Bus','Pack Given'];
+  const g = gas.load({ Registrants: [head, ['YSA-0001','A','No','=FORMULA','No']] });
+  g.get({ action: 'list' }); const sh = g._ss.getSheetByName('Registrants'); const orig = sh.getRange; const hits = [];
+  sh.getRange = (r, c, nr, nc) => { const x = orig(r, c, nr, nc); const sv = x.setValues; x.setValues = v => { if (r === 2 && c <= 4 && c + (nc || 1) > 4) hits.push([c, nc]); return sv(v); }; return x; };
+  assert.ok(g.post({ action: 'markTask', id: 'YSA-0001', task: 'pack', value: true }).registrant.checkedIn);
+  assert.deepStrictEqual(hits, []);
+});
+t('quick print list: add, print moves to printed, remove', () => {
+  const g = fresh(); const q = () => g.get({ action: 'list' }).registrants.find(x => x.id === 'YSA-0002').quickPrint;
+  g.post({ action: 'setQuickPrint', id: 'YSA-0002', value: true }); assert.strictEqual(q(), 'waiting');
+  g.post({ action: 'markPrinted', ids: ['YSA-0002', 'YSA-0003'] }); assert.strictEqual(q(), 'printed');
+  g.post({ action: 'setQuickPrint', id: 'YSA-0002', value: false }); assert.strictEqual(q(), null);
+});
+const JPG = 'data:image/jpeg;base64,' + Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]).toString('base64');
+t('addPerson: next ID after the real end of the list, duplicate check, then staffRegister', () => {
+  const data = JSON.parse(JSON.stringify(fixture)); data.Registrants.forEach((r, i) => r.push(i ? 'Yes' : 'Form Done')); const h = data.Registrants[0]; const stray = h.map(() => ''); stray[h.indexOf('QR Printed')] = 'No';
+  const noId = h.map(() => ''); noId[h.indexOf('First Name')] = 'Wait'; noId[h.indexOf('Last Name')] = 'Listed';
+  data.Registrants.push(noId, stray, stray.slice());
+  const g = gas.load(data);
+  const add = o => g.post(Object.assign({ action: 'addPerson', firstName: 'Zoe', lastName: 'Quill', gender: 'Female', ticket: 'Off-site', team: 'Blue', by: 'Noah' }, o));
+  assert.ok(/Choose/.test(add({ gender: '' }).error));
+  const r = add({}); assert.ok(r.ok, JSON.stringify(r)); assert.strictEqual(r.registrant.id, 'YSA-0031'); assert.strictEqual(r.registrant.formDone, false);
+  assert.strictEqual(g._ss.getSheetByName('Registrants')._data()[32][h.indexOf('QR ID')], 'YSA-0031');
+  const dup = add({}); assert.strictEqual(dup.error, 'exists'); assert.strictEqual(dup.id, 'YSA-0031');
+  assert.strictEqual(add({ firstName: 'wait', lastName: 'listed' }).id, '');
+  assert.strictEqual(add({ force: true }).registrant.id, 'YSA-0032');
+  const w = add({ firstName: 'Wait', lastName: 'Listed', useRow: 32 }); assert.ok(w.ok, JSON.stringify(w));
+  assert.strictEqual(w.registrant.id, 'YSA-0033'); assert.strictEqual(w.registrant.quickPrint, 'waiting');
+  assert.ok(add({ firstName: 'Wait', lastName: 'Listed', useRow: 32 }).error, 'not twice');
+  const form = { action: 'staffRegister', id: 'YSA-0031', mobile: '0400 111 222', emergencyName: 'Mum', emergencyPhone: '0400 333 444', by: 'Noah' };
+  const s = g.post(form); assert.ok(s.ok, JSON.stringify(s)); assert.ok(s.registrant.formDone); assert.strictEqual(s.registrant.quickPrint, 'waiting');
+  assert.ok(/mobile/.test(g.post(Object.assign({}, form, { mobile: '' })).error));
+});
+t('setPhoto swaps the Photo URL and rejects junk', () => {
+  const g = fresh();
+  assert.ok(g.post({ action: 'setPhoto', id: 'YSA-0001', photo: 'data:text/html;base64,AAAA' }).error);
+  assert.ok(g.post({ action: 'setPhoto', id: 'YSA-9999', photo: JPG }).error);
+  const r = g.post({ action: 'setPhoto', id: 'YSA-0001', photo: JPG, by: 'Noah' });
+  assert.ok(r.ok, JSON.stringify(r)); assert.ok(/drive.google.com/.test(r.registrant.photo));
+});
+t('photos go in the registration folder when the script can add to it, else the walk-in folder', () => {
+  const g = fresh(); const made = [];
+  const folder = (id, ok) => ({ getId: () => id, createFile: () => { if (!ok) throw new Error('no access'); made.push(id); return { getUrl: () => 'https://drive.google.com/file/d/' + 'N'.repeat(25) + '/view' }; } });
+  g._props.PHOTO_FOLDER_ID = 'REG'; g.DriveApp.createFolder = () => folder('WALK', true);
+  g.DriveApp.getFolderById = () => folder('REG', true); g.post({ action: 'setPhoto', id: 'YSA-0001', photo: JPG });
+  g.DriveApp.getFolderById = () => folder('REG', false); g.post({ action: 'setPhoto', id: 'YSA-0001', photo: JPG });
+  assert.deepStrictEqual(made, ['REG', 'WALK']);
 });
 t('approvals: existing staff are kept, and REQUIRE_APPROVAL=false switches it off', () => {
   const head = ['Name', 'Role', 'Device', 'First Connected', 'Last Seen', 'Device ID', 'Last Active'];
@@ -419,7 +505,7 @@ t('lanyard prep ticks save on their own and never check anyone in', () => {
   assert.strictEqual(r.registrant.fobAttached, false); assert.strictEqual(r.registrant.fobAttachedAt, null);
   assert.strictEqual(r.registrant.qrInserted, true, 'unticking the fob leaves the QR tick');
   const feed = g.get({ action: 'rev', feed: '0' }).feed;
-  assert.ok(feed.some(ev => ev.d === 'Lanyard: QR code inserted'), JSON.stringify(feed));
+  assert.ok(feed.some(ev => ev.d === 'Lanyard: QR code attached'), JSON.stringify(feed));
 });
 
 t('trashCard: back to not printed, QR inserted and fob cleared, other ticks kept', () => {

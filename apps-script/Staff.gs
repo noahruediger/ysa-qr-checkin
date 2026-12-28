@@ -2,17 +2,19 @@
  * Staff access list for the YSA QR Check-In app.
  *
  * The first time a phone connects to this Sheet, the app asks for the person's name and role
- * (Admin, Security or Other). Each phone is then listed on a "Staff" tab (created automatically):
+ * (Admin, Logistics, Security, Coordinator or Other). Each phone is then listed on a "Staff" tab (created automatically):
  * name, role, which phone/browser, when it
  * first connected and when it was last used. Settings > People with access shows this list.
  *
- * Approval: a new phone can't see or change anything until an Admin approves it (Settings >
+ * Approval: a new phone can't see or change anything until a Super Admin approves it (Settings >
  * People with access > Approve). Until then it only gets { ok:false, error:'pending' }. The very
- * first phone to sign up on a Sheet with no Admin is approved as Admin automatically, so a new
+ * first phone to sign up on a Sheet with no Admin is approved as Super Admin automatically, so a new
  * Sheet isn't locked out. Phones that were already on the Staff tab before approvals existed are
  * kept as Approved. Set Script Property REQUIRE_APPROVAL = false to switch approvals off.
- * People can't make themselves Admin: the role they pick is a request, and only an Admin can
- * change someone's role later.
+ * People can't make themselves Admin: the role they pick is a request. Only a Super Admin can
+ * approve or remove people, change roles, or make someone else a Super Admin. Super Admin can't be
+ * asked for when signing up. (If a Sheet has no Super Admin yet, its Admins can approve, so nobody
+ * gets locked out.) Admins keep the reset buttons.
  *
  * Who's online: while the app is open, each phone sends a "heartbeat" every couple of minutes
  * (doGet action=heartbeat). That updates its Last Seen / Last Active time, and the app's Dashboard
@@ -24,6 +26,8 @@
 
 var SHEET_STAFF = 'Staff';
 var STAFF_HEADERS = ['Name', 'Role', 'Device', 'First Connected', 'Last Seen', 'Device ID', 'Last Active', 'Status', 'Approved By', 'Approved At'];
+var ROLE_SUPER = 'Super Admin';
+var STAFF_ROLES_ = ['Admin', 'Logistics', 'Security', 'Coordinator', 'Other'];   // what people can ask for
 var STAFF_STATUSES = ['Approved', 'Pending', 'Denied'];
 
 function staffSheet_() {
@@ -89,8 +93,12 @@ function staffAccessMap_() {
   return out;
 }
 
+function isAdminRole_(role) { return role === 'Admin' || role === ROLE_SUPER; }
 function hasApprovedAdmin_(access) {
-  return Object.keys(access).some(function (id) { return access[id].status === 'Approved' && access[id].role === 'Admin'; });
+  return Object.keys(access).some(function (id) { return access[id].status === 'Approved' && isAdminRole_(access[id].role); });
+}
+function hasApprovedSuper_(access) {
+  return Object.keys(access).some(function (id) { return access[id].status === 'Approved' && access[id].role === ROLE_SUPER; });
 }
 
 // The gate every request goes through (Code.gs). Returns null when the phone may go ahead,
@@ -117,24 +125,26 @@ function staffStatus_(params) {
   return { ok: true, me: myAccess_(params && params.deviceId), approvals: approvalsOn_() };
 }
 
-// Admin only: approve / deny / remove someone, or change their role.
-// body: { deviceId (the admin's phone), target (their Device ID), status?, role? }
+// Super Admin only: approve / deny / remove someone, or change their role.
+// body: { deviceId (the super admin's phone), target (their Device ID), status?, role? }
 function setStaffAccess_(body) {
   var access = staffAccessMap_();
   var admin = access[String(body.deviceId || '').trim()];
-  if (!admin || admin.status !== 'Approved' || admin.role !== 'Admin') return { ok: false, error: 'admin only' };
+  var haveSuper = hasApprovedSuper_(access);
+  if (!admin || admin.status !== 'Approved' || !(admin.role === ROLE_SUPER || (!haveSuper && admin.role === 'Admin'))) return { ok: false, error: 'super admin only' };
   var target = String(body.target || '').trim();
   var who = access[target];
   if (!who) return { ok: false, error: 'Unknown phone' };
   var status = body.status ? String(body.status) : who.status;
   var role = body.role ? String(body.role) : who.role;
   if (STAFF_STATUSES.indexOf(status) === -1) return { ok: false, error: 'Bad status' };
-  if (['Admin', 'Security', 'Other'].indexOf(role) === -1) return { ok: false, error: 'Bad role' };
-  // Never leave the Sheet with no approved Admin (that would lock everyone out of approving).
+  if (STAFF_ROLES_.concat([ROLE_SUPER]).indexOf(role) === -1) return { ok: false, error: 'Bad role' };
+  if (role === ROLE_SUPER && !haveSuper) return { ok: false, error: 'super admin only' };
+  // Never leave the Sheet with nobody who can approve (that would lock everyone out of approving).
   var adminsAfter = Object.keys(access).filter(function (id) {
     var s = id === target ? status : access[id].status;
     var r = id === target ? role : access[id].role;
-    return s === 'Approved' && r === 'Admin';
+    return s === 'Approved' && (haveSuper ? r === ROLE_SUPER : isAdminRole_(r));
   });
   if (!adminsAfter.length) return { ok: false, error: 'last admin' };
   var sh = staffSheet_();
@@ -180,7 +190,7 @@ function registerStaff_(body) {
   var map = headerMap_(sh);
   var stamp = nowStamp_();
   var device = String(body.device || '').slice(0, 60);
-  var role = ['Admin', 'Security', 'Other'].indexOf(String(body.role)) !== -1 ? String(body.role) : '';
+  var role = STAFF_ROLES_.indexOf(String(body.role)) !== -1 ? String(body.role) : '';
   var lastRow = sh.getLastRow();
   if (lastRow >= 2) {
     var ids = sh.getRange(2, map['Device ID'], lastRow - 1, 1).getValues();
@@ -188,7 +198,7 @@ function registerStaff_(body) {
       if (String(ids[i][0]).trim() === deviceId) {
         var r = i + 2;
         sh.getRange(r, map['Name']).setValue(name);
-        // The role is only a request while waiting; once approved, only an Admin can change it.
+        // The role is only a request while waiting; once approved, only a Super Admin can change it.
         var curStatus = map['Status'] ? String(sh.getRange(r, map['Status']).getValue()).trim() : 'Approved';
         if (role && curStatus !== 'Approved') sh.getRange(r, map['Role']).setValue(role);
         if (device) sh.getRange(r, map['Device']).setValue(device);
@@ -209,11 +219,11 @@ function registerStaff_(body) {
   set('Last Seen', stamp);
   set('Device ID', deviceId);
   set('Last Active', new Date());
-  // First phone on a Sheet with no approved Admin becomes the Admin, so the Sheet can't get stuck.
+  // First phone on a Sheet with no approved Admin becomes the Super Admin, so the Sheet can't get stuck.
   var bootstrap = !hasApprovedAdmin_(staffAccessMap_());
   if (bootstrap || !approvalsOn_()) {
     set('Status', 'Approved');
-    if (bootstrap) { set('Role', 'Admin'); set('Approved By', 'First to sign up'); set('Approved At', stamp); }
+    if (bootstrap) { set('Role', ROLE_SUPER); set('Approved By', 'First to sign up'); set('Approved At', stamp); }
   } else {
     set('Status', 'Pending');
   }

@@ -38,12 +38,9 @@ function registerWalkin_(body) {
   }
 
   // Make sure the walk-in columns exist, then re-read the header positions.
-  var lastCol = sh.getLastColumn();
-  var headers = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h).trim(); });
-  var missing = WALKIN_COLUMNS.filter(function (c) { return headers.indexOf(c) === -1; });
-  if (missing.length) sh.getRange(1, lastCol + 1, 1, missing.length).setValues([missing]);
+  addMissingColumns_(sh, WALKIN_COLUMNS);   // Code.gs
   var map = headerMap_(sh);
-  lastCol = sh.getLastColumn();
+  var lastCol = sh.getLastColumn();
 
   var photoUrl = '';
   if (body.photo) {
@@ -84,16 +81,52 @@ function registerWalkin_(body) {
   return { ok: true, registrant: registrant };
 }
 
-// Saves a "data:image/jpeg;base64,..." photo from the app into the walk-in photo folder.
+// Saves a "data:image/jpeg;base64,..." photo from the app into Drive: the folder the registration
+// photos are in if the script can add to it, otherwise the walk-in photo folder.
 function saveWalkinPhoto_(dataUri, id, name) {
   var m = /^data:(image\/[a-z+.-]+);base64,(.+)$/i.exec(String(dataUri));
   if (!m) return '';
   var bytes = Utilities.base64Decode(m[2]);
   var ext = m[1].toLowerCase().indexOf('png') !== -1 ? 'png' : 'jpg';
   var blob = Utilities.newBlob(bytes, m[1], id + ' - ' + name + '.' + ext);
+  var main = mainPhotoFolder_();
+  if (main) {
+    try { return main.createFile(blob).getUrl(); }
+    catch (err) { /* can view that folder but not add to it: use the walk-in folder */ }
+  }
   var folders = DriveApp.getFoldersByName(WALKIN_PHOTO_FOLDER);
   var folder = folders.hasNext() ? folders.next() : DriveApp.createFolder(WALKIN_PHOTO_FOLDER);
   return folder.createFile(blob).getUrl();
+}
+
+// The Drive folder everyone's registration photos are in. Found once from a photo already on the
+// Registrants tab, then remembered in Script Property PHOTO_FOLDER_ID (set it by hand to override).
+function mainPhotoFolder_() {
+  var props = PropertiesService.getScriptProperties();
+  try {
+    var saved = props.getProperty('PHOTO_FOLDER_ID');
+    if (saved === 'none') return null;
+    if (saved) return DriveApp.getFolderById(saved);
+    var sh = getSheet_(SHEET_REGISTRANTS);
+    var map = headerMap_(sh);
+    var n = Math.min(40, sh.getLastRow() - 1);
+    if (!map['Photo URL'] || n < 1) return null;
+    var urls = sh.getRange(2, map['Photo URL'], n, 1).getValues();
+    for (var i = 0; i < urls.length; i++) {
+      var fileId = driveIdFrom_(urls[i][0]);
+      if (!fileId) continue;
+      try {
+        var parents = DriveApp.getFileById(fileId).getParents();
+        if (parents.hasNext()) {
+          var folder = parents.next();
+          props.setProperty('PHOTO_FOLDER_ID', folder.getId());
+          return folder;
+        }
+      } catch (err) { /* no access to that one; try the next */ }
+    }
+    props.setProperty('PHOTO_FOLDER_ID', 'none');
+  } catch (err2) { /* fall back to the walk-in folder */ }
+  return null;
 }
 
 // ---------- How many blank walk-in cards have been printed ----------
