@@ -217,3 +217,4 @@ Each open app asks the Sheet "has anything changed?" every 8 seconds (a tiny req
 - **Quick print list** (`Quick Print` column: Yes = waiting, Printed): Print > Quick print list.
 - **Photos** go in the registration form's photo folder when the script's Google account can add files to it (Script Property `PHOTO_FOLDER_ID`), otherwise in "YSA Walk-in Photos".
 - Tests: `node .overnight/test-backend.js`, `node .overnight/test-selfreg.js`, `python3 .overnight/smoke-week.py`.
+- **Print tab** has three tabs: Lanyards, Quick print, Envelope stickers. Stickers fit Avery 65-per-sheet (959419 / L7651) and are for on-site people with a room. Test: `python3 .overnight/smoke-stickers.py`.

@@ -1378,6 +1378,8 @@
     page-break-after: always;
     overflow: hidden;
   }
+  .sticker-page { display: block; }
+  .sticker-page svg { display: block; width: 210mm; height: 297mm; }
   .print-page:last-child { break-after: auto; page-break-after: auto; }
   /* "Block" sheets (blank walk-in cards): four cards touching in one centred block, one set of cut lines. */
   .block-page { position: relative; box-sizing: border-box; }
@@ -1702,6 +1704,12 @@
   .lanyard-confirm.is-done { border-color: var(--success); background: var(--success-tint); }
   .lanyard-big-btn { min-height: 56px; font-size: 17px; margin-top: 10px; }
   .filter-hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  @font-face { font-family: "Sticker Sans"; src: url("vendor/poppins-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+  .print-tabs { max-width: 640px; }
+  .print-tabs .tab-btn { white-space: nowrap; }
+  .sticker-preview { background: #fff; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .sticker-preview svg { display: block; width: 100%; height: auto; }
+  .sticker-preview-col { display: block !important; }
   .task-note { font-size: 12.5px; color: var(--ink-soft); }
   .danger-row { display: flex; gap: 8px; }
   .person-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -3483,7 +3491,9 @@
       regDoneId: null,        // person whose on-the-day registration just landed, so the screen turns green
       regWatchId: null,       // the person we are waiting on; a background refresh can flip them to green too
       selected: new Set(),
-      printPage: null,        // Print tab: null = main list | "quick" = quick print list
+      printPage: null,        // Print tab: null = lanyards | "quick" = quick print list | "stickers" = envelope stickers
+      stickerOff: {},         // envelope stickers: people unticked (everyone with a room starts ticked)
+      stickerCollege: "", stickerSearch: "", stickerStart: 1, stickerOutline: false,
       quickSeen: {},          // people already offered (ticked) on the quick print page
       mainSelected: null,     // the main list's ticks, put back when the quick print page closes
       signup: null,           // draft while "Sign someone up" is open
@@ -3825,6 +3835,7 @@
     stopCamera();
     stopRegPoll();
     closeQuickPrint();
+    if (view.printPage === "stickers") view.printPage = null;
     view.regHere = null;
     view.activeTab = tabName;
     view.screen = "tab";
@@ -4314,6 +4325,185 @@
     });
   }
 
+  // ---------- Print tab: Lanyards | Quick print | Envelope stickers ----------
+  function printTabsHtml() {
+    var cur = view.printPage || "lanyards";
+    var tab = function (key, label, n) {
+      return '<button class="tab-btn' + (cur === key ? ' active' : '') + '" data-action="printTab" data-tab="' + key + '" type="button">' + label + (n ? ' <span class="pill pill-warning pill-sm">' + n + '</span>' : '') + '</button>';
+    };
+    return '<div class="tabs print-tabs">' + tab("lanyards", "Lanyards") + tab("quick", "Quick print", quickWaiting().length) + tab("stickers", "Envelope stickers") + '</div>';
+  }
+  function setPrintTab(key) {
+    if (view.printBusy || key === (view.printPage || "lanyards")) return;
+    closeQuickPrint();
+    view.printPage = null;
+    view.printToast = "";
+    if (key === "quick") { openQuickPrint(); return; }
+    if (key === "stickers") {
+      view.printPage = "stickers";
+      stickerFont().then(function () { if (view.printPage === "stickers") renderKeepingScroll(); });
+    }
+    render();
+  }
+
+  // ---------- envelope stickers (room fobs) ----------
+  // Avery 959419 / L7651: A4, 65 stickers (5 across, 13 down), 38.1 x 21.2 mm. One per on-site person
+  // with a room: legal name, college letter in a black box, room, wing, and the same QR as their lanyard.
+  // Drawn as SVG in points, so the page prints at exact size with sharp text.
+  var PT = 72 / 25.4;
+  var STICKER = { w: 38.1 * PT, h: 21.17 * PT, top: 10.9 * PT, left: 4.67 * PT, px: 40.64 * PT, py: 21.17 * PT, cols: 5, perPage: 65 };
+  var stickerPrefs = { dx: 0, dy: 0 };
+  try { stickerPrefs = Object.assign(stickerPrefs, JSON.parse(localStorage.getItem("qrStickerPrefs") || "{}")); } catch (e) { /* defaults */ }
+  var stickerFontPromise = null, stickerMeasureCtx = null, stickerWidths = {};
+  function stickerFont() {
+    if (!stickerFontPromise) {
+      stickerFontPromise = (document.fonts && document.fonts.load ? document.fonts.load('700 20px "Sticker Sans"') : Promise.resolve())
+        .catch(function () { /* falls back to Arial, still measured */ }).then(function () { stickerWidths = {}; });
+    }
+    return stickerFontPromise;
+  }
+  function stickerTextW(t) {   // width at 1pt
+    if (stickerWidths[t] == null) {
+      if (!stickerMeasureCtx) stickerMeasureCtx = document.createElement("canvas").getContext("2d");
+      stickerMeasureCtx.font = '700 100px "Sticker Sans", Arial, sans-serif';
+      stickerWidths[t] = Math.max(0.01, stickerMeasureCtx.measureText(t).width / 100);
+    }
+    return stickerWidths[t];
+  }
+  function stickerFit(t, w, max) { return Math.min(max, w / stickerTextW(t)); }
+  // Biggest size for t in width w, on one line or split at the best space into two.
+  function stickerLines(t, w, max, two) {
+    if (!two || t.indexOf(" ") === -1) return { s: stickerFit(t, w, max), lines: [t] };
+    var ws = t.split(" "), best = null;
+    for (var i = 1; i < ws.length; i++) {
+      var a = ws.slice(0, i).join(" "), b = ws.slice(i).join(" "), m = Math.max(stickerTextW(a), stickerTextW(b));
+      if (!best || m < best.m) best = { m: m, lines: [a, b] };
+    }
+    return { s: Math.min(max, w / best.m), lines: best.lines };
+  }
+  function stickerQrPath(text, x, y, size) {
+    // One pixel per module: a person's QR ID always fits the smallest QR (21 x 21).
+    var c = makeQrCanvas(text, 21, "Q"), n = c.width, d = c.getContext("2d").getImageData(0, 0, n, n).data, u = size / n, out = "";
+    for (var r = 0; r < n; r++) for (var k = 0; k < n; k++) {
+      if (d[(r * n + k) * 4] > 128) continue;
+      var e = k; while (e < n && d[(r * n + e) * 4] <= 128) e++;
+      out += "M" + (x + k * u).toFixed(3) + " " + (y + r * u).toFixed(3) + "h" + ((e - k) * u + 0.03).toFixed(3) + "v" + (u + 0.03).toFixed(3) + "h-" + ((e - k) * u + 0.03).toFixed(3) + "z";
+      k = e;
+    }
+    return '<path d="' + out + '" shape-rendering="crispEdges"/>';
+  }
+  function collegeLetter(c) {
+    c = String(c || "").trim();
+    return /^st\.?\s*john/i.test(c) ? "S" : (c.charAt(0) || "?").toUpperCase();
+  }
+  function stickerSvg(r, x, y) {
+    var mm = PT, cap = 0.7, m = 2 * mm, qs = 13.8 * mm, qx = STICKER.w - qs - 2 * mm, w = qx - m - 1.5 * mm, bh = 5.4 * mm, H = STICKER.h - 3.6 * mm;
+    var name = String(holderName(r)).replace(/\s+/g, " ").trim(), wing = String(r.block || "").replace(/\s+/g, " ").trim(), room = String(r.room).trim();
+    var best = null;
+    [false, true].forEach(function (n2) { [false, true].forEach(function (w2) {   // keep whichever split lets the text be biggest
+      for (var k = 1; k > 0.4; k -= 0.02) {
+        var a = stickerLines(name, w, 11 * k, n2), b = stickerLines(wing, w, 10.5 * k, w2);
+        var nh = a.s * (cap + a.lines.length - 1), wh = b.s * (cap + (b.lines.length - 1) * 0.98), g = H - nh - wh - bh;
+        if (g < 2.9 * mm) continue;
+        var score = Math.min(a.s, b.s) * 2 + a.s + b.s * 0.6;
+        if (!best || score > best.score + 0.01) best = { score: score, a: a, b: b, nh: nh, wh: wh, g: g };
+        break;
+      }
+    }); });
+    var gap = Math.min(best.g, 4.4 * mm), g1 = gap * 0.52, top = (STICKER.h - (best.nh + best.wh + bh + gap)) / 2;
+    var text = function (t, tx, ty, s, extra) { return '<text x="' + tx.toFixed(2) + '" y="' + ty.toFixed(2) + '" font-size="' + s.toFixed(2) + '"' + (extra || "") + '>' + esc(t) + '</text>'; };
+    var out = best.a.lines.map(function (l, i) { return text(l, m, top + best.a.s * (cap + i), best.a.s); }).join("");
+    var by = top + best.nh + g1, L = collegeLetter(r.college), ls = stickerFit(L, bh - 1.5 * mm, 13), rx = m + bh + 1.4 * mm, rs = stickerFit(room, w - bh - 1.4 * mm, 20);
+    out += '<rect x="' + m + '" y="' + by.toFixed(2) + '" width="' + bh + '" height="' + bh + '" rx="' + 0.7 * mm + '"/>' +
+      text(L, m + bh / 2, by + bh / 2 + ls * cap / 2, ls, ' fill="#fff" text-anchor="middle"') + text(room, rx, by + bh / 2 + rs * cap / 2, rs);
+    var wy = by + bh + gap - g1;
+    if (wing) out += best.b.lines.map(function (l, i) { return text(l, m, wy + best.b.s * (cap + i * 0.98), best.b.s); }).join("");
+    return '<g transform="translate(' + x.toFixed(3) + ' ' + y.toFixed(3) + ')" data-sticker="' + esc(r.id) + '">' + out + stickerQrPath(r.id, qx, (STICKER.h - qs) / 2, qs) + '</g>';
+  }
+  // One A4 page. slots: people, or null for a sticker that's already been used.
+  function stickerPageSvg(slots, outlines) {
+    var body = "", lines = "";
+    slots.forEach(function (r, i) {
+      var x = STICKER.left + (i % STICKER.cols) * STICKER.px, y = STICKER.top + Math.floor(i / STICKER.cols) * STICKER.py;
+      if (r) body += stickerSvg(r, x, y);
+    });
+    if (outlines) for (var i = 0; i < STICKER.perPage; i++) {
+      lines += '<rect x="' + (STICKER.left + (i % STICKER.cols) * STICKER.px).toFixed(2) + '" y="' + (STICKER.top + Math.floor(i / STICKER.cols) * STICKER.py).toFixed(2) + '" width="' + STICKER.w.toFixed(2) + '" height="' + STICKER.h.toFixed(2) + '" rx="4" fill="none" stroke="#bbb" stroke-width="0.4"/>';
+    }
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + (210 * PT).toFixed(3) + ' ' + (297 * PT).toFixed(3) + '" font-family="\'Sticker Sans\', Arial, sans-serif" font-weight="700" fill="#000">' +
+      '<g transform="translate(' + (stickerPrefs.dx * PT).toFixed(3) + ' ' + (stickerPrefs.dy * PT).toFixed(3) + ')">' + lines + body + '</g></svg>';
+  }
+  function hasRoom(r) { return !sheetFact(r.room).empty; }
+  // College, then wing, then room number: the order the fobs are in.
+  function stickerPeople() {
+    var cmp = function (a, b) { return String(a || "").trim().localeCompare(String(b || "").trim(), undefined, { numeric: true, sensitivity: "base" }); };
+    return state.registrants.filter(function (r) { return isOnsite(r) && hasRoom(r); }).sort(function (a, b) {
+      return cmp(a.college, b.college) || cmp(a.block, b.block) || cmp(a.room, b.room) || cmp(holderName(a), holderName(b));
+    });
+  }
+  function stickerPicked() { return stickerPeople().filter(function (r) { return !view.stickerOff[r.id]; }); }
+  function stickerPages(people) {
+    var start = Math.max(1, Math.min(STICKER.perPage, parseInt(view.stickerStart, 10) || 1)), slots = [], pages = [];
+    for (var i = 1; i < start; i++) slots.push(null);
+    slots = slots.concat(people);
+    for (var p = 0; p < slots.length; p += STICKER.perPage) pages.push(slots.slice(p, p + STICKER.perPage));
+    return people.length ? pages : [];
+  }
+  function stickerShown() {
+    var term = view.stickerSearch.trim().toLowerCase();
+    return stickerPeople().filter(function (r) {
+      if (view.stickerCollege && r.college !== view.stickerCollege) return false;
+      return !term || (holderName(r) + " " + r.name + " " + r.id + " " + (r.block || "") + " " + r.room).toLowerCase().indexOf(term) !== -1;
+    });
+  }
+  function stickersTick(on) {
+    stickerShown().forEach(function (r) { if (on) delete view.stickerOff[r.id]; else view.stickerOff[r.id] = true; });
+    renderKeepingScroll();
+  }
+  function renderStickers(el, caption) {
+    caption.textContent = "Stickers for the room fob envelopes. On-site people with a room only.";
+    var all = stickerPeople(), picked = stickerPicked(), shown = stickerShown(), pages = stickerPages(picked);
+    var noRoom = state.registrants.filter(function (r) { return isOnsite(r) && !hasRoom(r); });
+    var colleges = [];
+    all.forEach(function (r) { if (r.college && colleges.indexOf(r.college) === -1) colleges.push(r.college); });
+    var chip = function (value, label) { return '<button class="btn btn-sm' + (view.stickerCollege === value ? ' is-on' : '') + '" data-action="stickerCollege" data-value="' + esc(value) + '" type="button">' + esc(label) + '</button>'; };
+    var numBox = function (key, label, attrs, value) { return '<label class="preset-field">' + label + '<input type="number" data-sticker-num="' + key + '" ' + attrs + ' value="' + value + '"></label>'; };
+    el.innerHTML = printTabsHtml() +
+      '<div class="print-layout"><div class="print-col">' +
+        '<div class="card" style="display:flex;flex-direction:column;gap:10px">' +
+          '<div><strong>Avery 65 per sheet</strong><div class="screen-sub" style="margin:2px 0 0">38.1 &times; 21.2 mm (Officeworks AV959419). In the print window choose <strong>100%</strong> or <strong>Actual size</strong>, and no margins.</div></div>' +
+          '<div class="preset-grid">' + numBox("start", "Start at sticker (1&ndash;65)", 'min="1" max="65" step="1" inputmode="numeric"', view.stickerStart) +
+            numBox("dx", "Move right (mm)", 'min="-5" max="5" step="0.5"', stickerPrefs.dx) + numBox("dy", "Move down (mm)", 'min="-5" max="5" step="0.5"', stickerPrefs.dy) + '</div>' +
+          '<label class="preset-toggle"><input type="checkbox" data-sticker-outline="1"' + (view.stickerOutline ? ' checked' : '') + '>Show sticker outlines (for a plain paper test)</label>' +
+        '</div>' +
+        '<button class="btn btn-primary btn-block btn-lg" data-action="printStickers" type="button"' + (picked.length ? '' : ' disabled') + '>Print ' + fmtNum(picked.length) + (picked.length === 1 ? ' sticker' : ' stickers') + ' &middot; ' + pages.length + (pages.length === 1 ? ' sheet' : ' sheets') + '</button>' +
+        (noRoom.length ? '<div class="empty-note">No room yet, so no sticker: ' + noRoom.slice(0, 12).map(function (r) { return esc(holderName(r)); }).join(", ") + (noRoom.length > 12 ? ' and ' + (noRoom.length - 12) + ' more' : '') + '</div>' : '') +
+        '<div class="print-toolbar"><div class="print-filters">' + chip("", "All") + colleges.map(function (c) { return chip(c, c); }).join("") + '</div>' +
+          '<input class="text-input" id="stickerSearch" type="search" autocomplete="off" placeholder="Search name, wing or room" value="' + esc(view.stickerSearch) + '">' +
+          '<div class="print-summary"><span>' + fmtNum(shown.length) + ' shown &middot; ' + fmtNum(picked.length) + ' of ' + fmtNum(all.length) + ' ticked</span><span style="display:flex;gap:6px">' +
+            '<button class="btn btn-sm" data-action="stickersOn" type="button">Tick shown</button><button class="btn btn-sm" data-action="stickersOff" type="button">Untick shown</button></span></div></div>' +
+        '<div class="print-list">' + (shown.length ? shown.map(function (r) {
+          return '<label class="print-row"><input type="checkbox" data-sticker-id="' + esc(r.id) + '"' + (view.stickerOff[r.id] ? '' : ' checked') + '><span class="print-row-text"><span class="print-row-name">' + esc(holderName(r)) + '</span><span class="print-row-ward">' + esc([r.college, r.block].filter(Boolean).join(" \u00b7 ")) + '</span></span><span class="mono">' + esc(r.room) + '</span></label>';
+        }).join("") : '<div class="empty-note">No one matches.</div>') + '</div>' +
+      '</div>' +
+      '<div class="print-preview-col sticker-preview-col" aria-label="Sticker preview"><div class="print-preview-head"><strong>Preview</strong><span>' + (pages.length ? 'Sheet 1 of ' + pages.length : 'Nobody ticked') + '</span></div>' +
+        '<div class="sticker-preview" id="stickerPreview">' + stickerPageSvg(pages[0] || [], true) + '</div></div>' +
+      '</div>';
+    var s = document.getElementById("stickerSearch");
+    s.addEventListener("input", function () { view.stickerSearch = s.value; renderKeepingScroll(); var n = document.getElementById("stickerSearch"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); });
+  }
+  function printStickers() {
+    stickerFont().then(function () {
+      var pages = stickerPages(stickerPicked());
+      if (!pages.length) return;
+      var box = document.getElementById("printSheet");
+      box.classList.remove("is-fold", "is-duplex", "no-cut");
+      box.innerHTML = pages.map(function (p) { return '<div class="print-page sticker-page">' + stickerPageSvg(p, view.stickerOutline) + '</div>'; }).join("");
+      document.body.classList.add("printing");
+      window.print();
+    });
+  }
+
   // ---------- quick print list ----------
   // A running list shared by every phone (Quick Print column). People are added from their own page,
   // printed from Print > Quick print list, then move to its "Printed" part until someone removes them.
@@ -4364,7 +4554,8 @@
     var btn = function (r, on, label) { return '<button class="btn btn-sm" data-action="quickPrint" data-on="' + on + '" data-id="' + esc(r.id) + '" type="button">' + label + '</button>'; };
     var n = view.selected.size;
     el.innerHTML =
-      '<div class="screen-head-row"><h2 class="screen-title">Quick print list</h2><button class="back-link" data-action="closeQuickPrint" type="button">&larr; All lanyards</button></div>' +
+      printTabsHtml() +
+      '<h2 class="screen-title">Quick print list</h2>' +
       (view.printToast ? '<div class="toast">' + esc(view.printToast) + '</div>' : '') +
       '<div class="print-layout"><div class="print-col">' +
         '<div data-pscope="quick">' + presetPanelHtml("quick", n) + '</div>' +
@@ -7687,6 +7878,7 @@
     }
 
     if (view.screen === "tab" && view.activeTab === "print") {
+      if (view.printPage === "stickers") { renderStickers(el, caption); return; }
       if (view.printPage === "quick") { renderQuickPrint(el, caption); return; }
       caption.textContent = "Generate and print QR lanyards — printing marks them Printed straight in the Sheet.";
       var term = view.printSearch.trim().toLowerCase();
@@ -7728,14 +7920,12 @@
           '<p class="duplex-note-meta' + (selectedIds.length && duplexJob(selectedIds).capped ? ' is-warn' : '') + '" id="duplexBatchMeta">' + esc(duplexBatchMetaText()) + '</p>' +
         '</div>';
       }
-      el.innerHTML =
+      el.innerHTML = printTabsHtml() +
         '<div class="screen-head-row">' +
           '<h2 class="screen-title">Print lanyards</h2>' +
           '<button class="btn btn-sm btn-danger" data-action="askResetPrinted" type="button">Reset printing</button>' +
         '</div>' +
         (view.printToast ? '<div class="toast">' + esc(view.printToast) + '</div>' : '') +
-        '<button class="btn quick-open" data-action="openQuickPrint" type="button"><span><strong>Quick print list</strong> &middot; one-sided, fold over</span>' +
-          '<span class="pill pill-sm ' + (quickWaiting().length ? 'pill-warning' : 'pill-neutral') + '">' + quickWaiting().length + ' waiting</span></button>' +
         '<div class="print-layout">' +
         '<div class="print-col">' +
         presetPanelHtml("lanyard", printCount) +
@@ -8591,8 +8781,11 @@
       else if (action === "loadMorePeople") keepPeopleScroll(function () { view.peopleLimit += PEOPLE_STEP; });
       else if (action === "retakePhoto") retakePhoto(t.getAttribute("data-id"));
       else if (action === "quickPrint") setQuickPrint(t.getAttribute("data-id"), t.getAttribute("data-on") === "1");
-      else if (action === "openQuickPrint") openQuickPrint();
-      else if (action === "closeQuickPrint") { closeQuickPrint(); render(); }
+      else if (action === "printTab") setPrintTab(t.getAttribute("data-tab"));
+      else if (action === "stickerCollege") { view.stickerCollege = t.getAttribute("data-value") || ""; renderKeepingScroll(); }
+      else if (action === "stickersOn") stickersTick(true);
+      else if (action === "stickersOff") stickersTick(false);
+      else if (action === "printStickers") printStickers();
       else if (action === "openSignup") openSignup();
       else if (action === "cancelSignup") { view.signup = null; view.screen = "tab"; render(); }
       else if (action === "signupPick") { view.signup[t.getAttribute("data-key")] = t.getAttribute("data-value"); view.signup.error = ""; render(); }
@@ -8729,6 +8922,21 @@
 
   document.addEventListener("change", function (e) {
     var tgt = e.target;
+    if (tgt && tgt.getAttribute && tgt.getAttribute("data-sticker-id")) {
+      var stId = tgt.getAttribute("data-sticker-id");
+      if (tgt.checked) delete view.stickerOff[stId]; else view.stickerOff[stId] = true;
+      renderKeepingScroll(); return;
+    }
+    if (tgt && tgt.getAttribute && tgt.getAttribute("data-sticker-outline")) { view.stickerOutline = tgt.checked; renderKeepingScroll(); return; }
+    if (tgt && tgt.getAttribute && tgt.getAttribute("data-sticker-num")) {
+      var stKey = tgt.getAttribute("data-sticker-num"), stVal = parseFloat(tgt.value);
+      if (stKey === "start") view.stickerStart = Math.max(1, Math.min(65, Math.round(stVal) || 1));
+      else {
+        stickerPrefs[stKey] = Math.max(-5, Math.min(5, stVal || 0));
+        try { localStorage.setItem("qrStickerPrefs", JSON.stringify(stickerPrefs)); } catch (err) { /* this visit only */ }
+      }
+      renderKeepingScroll(); return;
+    }
     // People filter pick-lists (team / stake / ward checkboxes).
     if (tgt && tgt.getAttribute && tgt.getAttribute("data-filter-list")) {
       var lk = tgt.getAttribute("data-filter-list"), lv = tgt.value;
