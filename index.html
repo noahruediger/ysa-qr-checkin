@@ -1381,10 +1381,9 @@
     page-break-after: always;
     overflow: hidden;
   }
-  .walkin-sign { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 296mm; box-sizing: border-box; padding: 14mm; color: #000; background: #fff; text-align: center; font-family: Arial, sans-serif; }
-  .ws-event { font-size: 18pt; } .ws-title { font-size: 46pt; font-weight: 700; margin: 3mm 0 8mm; }
-  .ws-qr { width: 118mm; height: 118mm; image-rendering: pixelated; }
-  .ws-steps { font-size: 19pt; line-height: 1.5; text-align: left; margin: 10mm 0 0; padding-left: 10mm; }
+  .walkin-sign-btn { margin: 10px 0; }
+  .walkin-sign-preview { max-width: 420px; margin: 0 auto; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: #fff; }
+  .walkin-sign-preview svg { display: block; width: 100%; height: auto; }
   .sticker-page { display: block; }
   .sticker-page svg { display: block; width: 210mm; height: 297mm; }
   .print-page:last-child { break-after: auto; page-break-after: auto; }
@@ -1726,6 +1725,7 @@
   .lanyard-confirm.is-done { border-color: var(--success); background: var(--success-tint); }
   .lanyard-big-btn { min-height: 56px; font-size: 17px; margin-top: 10px; }
   .filter-hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  @font-face { font-family: "Sticker Sans"; src: url("vendor/poppins-500.woff2") format("woff2"); font-weight: 500; font-display: swap; }
   @font-face { font-family: "Sticker Sans"; src: url("vendor/poppins-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
   .print-tabs { max-width: 640px; }
   .print-tabs .tab-btn { white-space: nowrap; }
@@ -4414,9 +4414,9 @@
     }
     return { s: Math.min(max, w / best.m), lines: best.lines };
   }
-  function stickerQrPath(text, x, y, size) {
+  function stickerQrPath(text, x, y, size, modules, level) {
     // One pixel per module: a person's QR ID always fits the smallest QR (21 x 21).
-    var c = makeQrCanvas(text, 21, "Q"), n = c.width, d = c.getContext("2d").getImageData(0, 0, n, n).data, u = size / n, out = "";
+    var c = makeQrCanvas(text, modules || 21, level || "Q"), n = c.width, d = c.getContext("2d").getImageData(0, 0, n, n).data, u = size / n, out = "";
     for (var r = 0; r < n; r++) for (var k = 0; k < n; k++) {
       if (d[(r * n + k) * 4] > 128) continue;
       var e = k; while (e < n && d[(r * n + e) * 4] <= 128) e++;
@@ -5053,7 +5053,11 @@
     trackedFetch(apiUrl({ action: "walkinLink", page: pageHere })).then(function (d) {
       walkinLinkState = d && d.ok && d.url ? { url: d.url } : { error: "Couldn’t make the sign-up QR — " + friendlyErr(d && d.error) };
     }).catch(function (err) { walkinLinkState = { error: "Couldn’t reach the Sheet (" + err + ")." }; }).then(function () {
-      if (view.otherPage === "walkins" && view.walkinsTab === "qr") renderKeepingScroll();
+      var printNow = view.signWait && walkinLinkState.url && onWalkinsPage();
+      if (view.signWait && walkinLinkState.error) view.walkinResetNote = walkinLinkState.error;
+      view.signWait = false;
+      if (onWalkinsPage() && view.walkinsTab !== "print") renderKeepingScroll();
+      if (printNow) printWalkinSign();
     });
   }
   function walkinQrHtml() {
@@ -5067,23 +5071,68 @@
       '<div class="reg-qr-box" id="walkinQrBox"></div>' +
       '<div class="reg-link-row"><input class="text-input mono" id="walkinLinkField" type="text" readonly value="' + esc(s.url) + '" aria-label="Sign-up link">' +
         '<button class="btn" data-action="copyWalkinLink" type="button">Copy link</button></div>' +
-      '<button class="btn btn-primary btn-block" data-action="printWalkinSign" type="button">Print a sign with this QR</button>' +
+      walkinSignButton() +
+      '<div class="walkin-sign-preview" id="walkinSignPreview" aria-label="Sign preview"></div>' +
     '</div>';
   }
   function bindWalkinQr() {
     var box = document.getElementById("walkinQrBox");
     if (box && walkinLinkState.url) box.appendChild(makeQrCanvas(walkinLinkState.url, 520, "L"));
+    var sign = document.getElementById("walkinSignPreview");
+    if (sign && walkinLinkState.url) signFonts().then(function () { if (sign.isConnected) sign.innerHTML = walkinSignSvg(walkinLinkState.url); });
+  }
+  // How many squares wide the QR for this text is: the first size where all three corner squares are whole.
+  function qrModules(text, level) {
+    for (var n = 21; n <= 177; n += 4) {
+      var d = makeQrCanvas(text, n, level).getContext("2d").getImageData(0, 0, n, n).data, whole = true;
+      [[0, 0], [n - 7, 0], [0, n - 7]].forEach(function (o) {
+        for (var y = 0; y < 7; y++) for (var x = 0; x < 7; x++) {
+          var ring = Math.max(Math.abs(x - 3), Math.abs(y - 3));
+          if ((d[((o[1] + y) * n + o[0] + x) * 4] < 128) !== (ring !== 2)) whole = false;
+        }
+      });
+      if (whole) return n;
+    }
+    return 0;
+  }
+  // The A4 sign for the desk or wall. Sizes in points; the QR is always the live sign-up link.
+  function walkinSignSvg(url) {
+    var mm = PT, W = 210 * mm, H = 297 * mm, qs = 128 * mm, qy = 65 * mm, n = qrModules(url, "L");
+    var t = function (x, y, size, weight, txt, extra) { return '<text x="' + x.toFixed(2) + '" y="' + y.toFixed(2) + '" font-size="' + size.toFixed(2) + '" font-weight="' + weight + '"' + (extra || "") + '>' + txt + '</text>'; };
+    var mid = ' fill="#fff" text-anchor="middle"', r = 6.6 * mm, x = 21 * mm;
+    var out = '<rect x="' + 10 * mm + '" y="' + 10 * mm + '" width="' + 190 * mm + '" height="' + 46 * mm + '" rx="' + 4 * mm + '"/>' +
+      t(W / 2, 32 * mm, stickerFit("Walk-in sign-up", 170 * mm, 80), 700, "Walk-in sign-up", mid) +
+      t(W / 2, 47 * mm, 19, 500, "Didn’t register? Sign up here on your phone.", mid) +
+      stickerQrPath(url, (W - qs) / 2, qy, qs, n, "L");
+    [["Get a blank card", "from the desk."], ["Scan this code", "with your phone camera."], ["Scan your card", "on the page that opens."], ["Fill in your details", "and take a selfie."], ["Go back to the desk", "to get your lanyard."]].forEach(function (s, i) {
+      var y = qy + qs + (15 + 16 * i) * mm;
+      out += '<circle cx="' + (x + r).toFixed(2) + '" cy="' + y.toFixed(2) + '" r="' + r.toFixed(2) + '"/>' + t(x + r, y + 7.7, 22, 700, i + 1, mid) +
+        t(x + 2 * r + 6 * mm, y + 7.4, 21, 700, s[0] + ' <tspan font-weight="500">' + s[1] + '</tspan>');
+    });
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + W.toFixed(3) + ' ' + H.toFixed(3) + '" font-family="\'Sticker Sans\', Arial, sans-serif" fill="#000">' + out + '</svg>';
+  }
+  function signFonts() {
+    return Promise.all([stickerFont(), document.fonts && document.fonts.load ? document.fonts.load('500 20px "Sticker Sans"').catch(function () { /* Arial */ }) : null]);
   }
   function printWalkinSign() {
-    if (!walkinLinkState.url) return;
-    var box = document.getElementById("printSheet");
-    box.classList.remove("is-fold", "is-duplex", "no-cut");
-    box.innerHTML = '<div class="print-page walkin-sign"><div class="ws-event">Brisbane YSA Convention</div><div class="ws-title">Walk-in sign-up</div>' +
-      '<img class="ws-qr" alt="" src="' + makeQrCanvas(walkinLinkState.url, 1200, "L").toDataURL("image/png") + '">' +
-      '<ol class="ws-steps"><li>Get a blank card from the desk.</li><li>Scan this QR code with your phone camera.</li><li>Scan your card on the page, then fill in your details and take a selfie.</li><li>Take the card back to the desk to get it activated.</li></ol></div>';
-    var img = box.querySelector("img");
-    var go = function () { document.body.classList.add("printing"); window.print(); };
-    if (img.complete) go(); else img.onload = go;
+    if (view.signWait) return;
+    if (!walkinLinkState.url) {   // pressed before the link arrived: print as soon as it does
+      if (walkinLinkState.error) walkinLinkState = {};
+      view.signWait = true;
+      loadWalkinLink();
+      renderKeepingScroll();
+      return;
+    }
+    signFonts().then(function () {
+      var box = document.getElementById("printSheet");
+      box.classList.remove("is-fold", "is-duplex", "no-cut");
+      box.innerHTML = '<div class="print-page sticker-page">' + walkinSignSvg(walkinLinkState.url) + '</div>';
+      document.body.classList.add("printing");
+      window.print();
+    });
+  }
+  function walkinSignButton(plain) {
+    return '<button class="btn' + (plain ? '' : ' btn-primary') + ' btn-block walkin-sign-btn" data-action="printWalkinSign" type="button"' + (view.signWait ? ' disabled' : '') + '>' + (view.signWait ? 'Making the sign&hellip;' : 'Print the A4 sign-up sign') + '</button>';
   }
 
   // ---------- Other > Walk-ins: printed / signed up / blank left ----------
@@ -7984,7 +8033,7 @@
         var wPending = walkins.filter(function (r) { return localWalkins[r.id] && !localWalkins[r.id].synced && BACKEND_URL; }).length;
         body = walkinStatsHtml() + walkinsTabsHtml() +
           (view.walkinResetNote ? '<div class="toast" role="status">' + esc(view.walkinResetNote) + '</div>' : '') +
-          walkinWaitingHtml() +
+          walkinSignButton(true) + walkinWaitingHtml() +
           (walkins.length
           ? '<div class="slot-head"><span class="slot-time">Activated</span>' +
               '<span class="slot-count"><span class="slot-count-num">' + walkins.length + '</span><span class="slot-count-label">' + wCheckedIn + ' checked in</span></span>' +

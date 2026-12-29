@@ -7,4 +7,4 @@ Kept here (instead of loading from a CDN) so the app still opens on bad venue Wi
 
 To update: `npm pack qrious@<v> jsqr@<v>` and copy the files from `package/dist/`.
 
-- `poppins-700.woff2`: Poppins Bold (Latin subset), SIL Open Font License 1.1, Indian Type Foundry. Used for the envelope stickers.
+- `poppins-700.woff2`, `poppins-500.woff2`: Poppins Bold and Medium (Latin subsets), SIL Open Font License 1.1, Indian Type Foundry. Used for the envelope stickers and the walk-in sign.
