@@ -10,7 +10,7 @@
  *
  * When you change sw.js itself, bump VERSION so phones replace the old cache.
  */
-var VERSION = 'qr-checkin-v5';
+var VERSION = 'qr-checkin-v6';
 var SHELL = [
   './',
   './index.html',
@@ -20,6 +20,7 @@ var SHELL = [
   './vendor/qrious.min.js',
   './vendor/jsQR.js',
   './vendor/poppins-700.woff2',
+  './vendor/poppins-500.woff2',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png'
