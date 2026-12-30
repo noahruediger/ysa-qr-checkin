@@ -39,11 +39,20 @@ try:
         for _ in (1, 2): OLD.locator('.live-feed-undo').click(); g.wait_for_timeout(250)
         g.wait_for_timeout(1500); ok('is-undone' in OLD.get_attribute('class'), 'an old line (the crop) can be undone too'); act('selectTab', '[data-tab="dashboard"]').click(); g.wait_for_timeout(3500); ok(g.locator('.live-feed-row.is-undone').count() == 1, 'dashboard crosses it out too')
         # list printer
-        act('selectTab', '[data-tab="other"]').click(); act('otherPage', '[data-page="lists"]').click(); g.wait_for_selector('#listPreview .list-page'); ok('Anderson, Aaron' in T() and 'Hannah Manu' in T() and '0423 511 615' in T(), 'master list with emergency contacts'); ok(g.locator('[data-list]:not([disabled])').count() == 1, 'other lists wait for approval'); g.screenshot(path=out + '/list.png')
+        act('selectTab', '[data-tab="other"]').click(); act('otherPage', '[data-page="lists"]').click(); g.wait_for_selector('#listPreview .list-page'); ok('Anderson, Aaron' in T() and 'Hannah Manu' in T() and '0423 511 615' in T(), 'master list with emergency contacts'); ok(g.locator('[data-list]:not([disabled])').count() == 2, 'other lists wait for approval'); g.screenshot(path=out + '/list.png')
         act('previewAll', '[data-on="1"]').click(); order = g.evaluate("[...document.querySelectorAll('#listPreview .lp-name')].map(x=>x.textContent)"); ok(len(order) == 30 and order == sorted(order, key=lambda s: s.replace("'", '').lower()), 'everyone once, A to Z by last name')
         act('listSort', '[data-sort="first"]').click(); ok(g.locator('#listPreview .lp-name').first.inner_text() == 'Aaron Anderson', 'first name order'); act('printLists').click(); g.wait_for_function('window.__p===1'); g.emulate_media(media='print'); g.pdf(path=out + '/list.pdf', prefer_css_page_size=True); g.emulate_media(media='screen')
         i = subprocess.run(['pdfinfo', out + '/list.pdf'], capture_output=True, text=True).stdout; ok('841.92 x 594.96' in i, 'prints landscape'); g.wait_for_timeout(300); ok(g.locator('#landscapePage').count() == 0, 'back to portrait for the other prints')
-        g.locator('[data-list="master"]').uncheck(); ok(act('printLists').is_disabled(), 'nothing on, nothing to print')
+        few = [r['id'] for r in g.request.get(B + 'exec?action=list').json()['registrants'] if not r.get('walkin')][:3]
+        for z in few: post({'action': 'markTask', 'task': 'printed', 'value': False, 'id': z, 'by': 'Zed'})
+        g.wait_for_timeout(9000)   # the page picks the change up by itself
+        g.locator('[data-list="master"]').uncheck(); g.locator('[data-list="ella"]').check(); g.wait_for_selector('#listPreview .el-row'); g.screenshot(path=out + '/ella.png')
+        e = g.evaluate("[...document.querySelectorAll('#listPreview .el-row:not(.el-head):not(.el-letter)')].map(x=>[...x.children].map(c=>c.textContent))"); ok(len(e) == 30 and [n[0] for n in e] == sorted([n[0] for n in e], key=lambda s: s.replace("'", '').lower()), "Ella's list: everyone once, last name A to Z")
+        ok(all(n[1] for n in e) and any(n[1] == 'Off-site' for n in e) and any(n[2] == 'NOT PRINTED' for n in e) and any(n[2] == '' for n in e), "Ella's list: room or off-site, and the flag"); missing = sum(n[2] != '' for n in e)
+        g.locator('[data-list="ella"]').uncheck(); ok(act('printLists').is_disabled(), 'nothing on, nothing to print')
+        tap = lambda s: (g.evaluate("s => document.querySelector(s).click()", s), g.wait_for_timeout(400))   # lost banners can cover the buttons
+        tap('[data-action="selectTab"][data-tab="people"]'); g.locator('#peopleSearch').evaluate("e => { e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })); }"); tap('[data-action="toggleFilterPanel"]'); tap('[data-key="noQrPrinted"]'); ok(missing == 3 and g.locator('.lanyard-list .lookup-item').count() == missing, 'QR not printed filter matches the flags on the list'); g.screenshot(path=out + '/filter.png'); tap('[data-action="clearFilters"]'); tap('[data-action="selectTab"][data-tab="other"]')
+        if act('otherPage', '[data-page="lists"]').count(): tap('[data-action="otherPage"][data-page="lists"]')
         g.set_viewport_size({'width': 390, 'height': 844}); g.evaluate("() => document.querySelector('[data-list=master]').click()"); g.wait_for_timeout(300); ok(g.evaluate('document.documentElement.scrollWidth') <= 390, 'fits a phone'); g.screenshot(path=out + '/phone.png'); b.close()
 finally: srv.terminate()
 print('\n'.join(errs) if errs else 'smoke-lists: all good'); sys.exit(1 if errs else 0)
