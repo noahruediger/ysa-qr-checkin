@@ -92,11 +92,14 @@ function logAction_(body, out) {
 
 function newLogKey_() { return 'u' + Utilities.getUuid().replace(/-/g, '').slice(0, 11); }
 
-// Adds the hidden columns to a log line.
+// Adds the hidden columns to a log line. appendRow reads values the way typing does, so times (and anything
+// that looks like a formula) get a leading ' to stay as plain text; Sheets doesn't keep the '.
 function logLine_(out, cells) {
   var data = String(out && out._data || ''), parts = [];
   for (var i = 0; i < data.length; i += UNDO_CELL) parts.push(data.slice(i, i + UNDO_CELL));
-  return cells.concat([(out && out._key || newLogKey_()) + '.' + parts.length, String(out && out.ofKey || '')], parts);
+  return cells.concat([(out && out._key || newLogKey_()) + '.' + parts.length, String(out && out.ofKey || '')], parts).map(function (c, i) {
+    return i === 0 || /^[=+\-@]/.test(String(c)) ? "'" + c : c;
+  });
 }
 
 // Things worth a line in the Change log that don't change anyone's row.

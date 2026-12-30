@@ -53,7 +53,7 @@ function makeSheet(name, rows, lockState) {
       };
       return rng;
     },
-    appendRow: (r) => { const n = sheet.getLastRow(); ensure(n + 1, r.length); data[n] = r.slice(); while (data[n].length < width()) data[n].push(''); sheet._writes = (sheet._writes || 0) + 1; note('append', r.length); },
+    appendRow: (r) => { const n = sheet.getLastRow(); ensure(n + 1, r.length); data[n] = r.map(c => typeof c === 'string' && c[0] === "'" ? c.slice(1) : c); while (data[n].length < width()) data[n].push(''); sheet._writes = (sheet._writes || 0) + 1; note('append', r.length); },
     deleteRow: (row) => {
       if (row < 1 || row > data.length) throw new Error('deleteRow out of range ' + row);
       sheet._deletedRows = sheet._deletedRows || [];
