@@ -108,6 +108,7 @@ function walkinSubmit_(body) {
         .setValues([[id, name, phone, email, ward, nowStamp_(), 'Waiting', '', '', token, photoUrl]]);
       return { ok: true };
     });
+    if (res && res.ok) addLogLine_([nowStamp_(), '', '', LOG_LABELS.walkinSubmit, id, name, 'Waiting for their card to be activated']);   // Log.gs
     trashPhoto_(res && res.ok ? old : photoUrl);   // the photo that isn't used
     return res;
   } catch (err) { return { ok: false, error: 'Could not save. Try again.' }; }

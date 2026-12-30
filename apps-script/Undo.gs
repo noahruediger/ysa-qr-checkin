@@ -1,8 +1,8 @@
 /**
- * Undo for the Dashboard's Live activity list.
+ * Undo for the Dashboard's Live activity list and Other > Change log.
  *
- * Every change made through the app saves what each cell was before and after (in Script Properties,
- * next to the activity feed). Undo puts the old values back, but only for people whose cells still hold
+ * Every change made through the app saves what each cell was before and after, in hidden columns on its
+ * line in the Log tab. Undo puts the old values back, but only for people whose cells still hold
  * what that action wrote: anyone changed again since is left alone and counted as skipped. An undo is an
  * action too, so it shows in the list, goes in the Log tab, and can be undone itself.
  *
@@ -13,7 +13,7 @@
  * Deploy > Manage deployments > Edit > New version.
  */
 
-var UNDO_MAX_CHARS = 150000, UNDO_CHUNK = 8000;
+var UNDO_CELL = 45000, UNDO_MAX_CHARS = 4 * UNDO_CELL;   // a cell holds 50,000 characters; LOG_EXTRA has four
 // Columns each whole-list action can change.
 var UNDO_BULK = {
   markPrinted: ['QR Printed', 'QR Printed At', 'Needs Reprint', 'Quick Print'],
@@ -67,34 +67,31 @@ function undoWatchBulk_(action, run) {
   return out;
 }
 
-// Saves the changes and returns the key kept on the activity event ('' = can't be undone).
+// The changes as text for the Log tab ('' = can't be undone).
 // People with the same before and after share one entry, so printing 200 cards stays small.
-function saveUndo_(changes) {
+function packUndo_(changes) {
   if (!changes || !changes.length) return '';
-  try {
-    var heads = [], groups = {}, order = [];
-    changes.forEach(function (c) {
-      var hs = c.h.map(function (h) { var i = heads.indexOf(h); return i === -1 ? heads.push(h) - 1 : i; });
-      var k = JSON.stringify([hs, c.o, c.n]);
-      if (!groups[k]) { groups[k] = [hs, c.o, c.n, []]; order.push(k); }
-      groups[k][3].push(c.id);
-    });
-    // Plain ASCII, so the size limit (which counts bytes) is the same as the length.
-    var json = JSON.stringify({ h: heads, g: order.map(function (k) { return groups[k]; }) }).replace(/[\u007f-\uffff]/g, function (c) { return '\\u' + ('0000' + c.charCodeAt(0).toString(16)).slice(-4); });
-    if (json.length > UNDO_MAX_CHARS) return '';
-    var key = Utilities.getUuid().replace(/-/g, '').slice(0, 10), parts = {}, n = 0;
-    for (var i = 0; i < json.length; i += UNDO_CHUNK) parts['undo_' + key + '_' + (n++)] = json.slice(i, i + UNDO_CHUNK);
-    PropertiesService.getScriptProperties().setProperties(parts, false);
-    return key + '.' + n;
-  } catch (err) { return ''; }
+  var heads = [], groups = {}, order = [];
+  changes.forEach(function (c) {
+    var hs = c.h.map(function (h) { var i = heads.indexOf(h); return i === -1 ? heads.push(h) - 1 : i; });
+    var k = JSON.stringify([hs, c.o, c.n]);
+    if (!groups[k]) { groups[k] = [hs, c.o, c.n, []]; order.push(k); }
+    groups[k][3].push(c.id);
+  });
+  var json = JSON.stringify({ h: heads, g: order.map(function (k) { return groups[k]; }) });
+  return json.length > UNDO_MAX_CHARS ? '' : json;
 }
-
-function loadUndo_(u) {
-  var bits = String(u).split('.'), props = PropertiesService.getScriptProperties(), json = '';
-  for (var i = 0; i < Number(bits[1]); i++) json += props.getProperty('undo_' + bits[0] + '_' + i) || '';
+function unpackUndo_(json) {
   var d = JSON.parse(json), out = [];
   d.g.forEach(function (g) { g[3].forEach(function (id) { out.push({ id: id, h: g[0].map(function (i) { return d.h[i]; }), o: g[1], n: g[2] }); }); });
   return out;
+}
+
+// Changes made on 30 December, before undo data moved to the Log tab, are in Script Properties.
+function loadUndo_(u) {
+  var bits = String(u).split('.'), props = PropertiesService.getScriptProperties(), json = '';
+  for (var i = 0; i < Number(bits[1]); i++) json += props.getProperty('undo_' + bits[0] + '_' + i) || '';
+  return unpackUndo_(json);
 }
 
 // Called when events drop off the end of the feed. Now and then also clears anything left behind.
@@ -112,18 +109,12 @@ function dropUndo_(events, feed) {
   } catch (err) { /* tidying only */ }
 }
 
-// Which events have been undone (an undo that was itself undone doesn't count). Newest first.
-function undoneEvents_(items) {
-  var gone = {};
-  items.slice().sort(function (a, b) { return b.s - a.s; }).forEach(function (ev) { if (ev.a === 'undo' && !gone[ev.s]) gone[ev.of] = true; });
-  return gone;
-}
-
 // Printing from before undo existed: the people are found by their print time, which the whole batch shares.
-function oldPrintChanges_(sh, map, ev) {
-  var snap = undoSnap_(sh, map, ['QR Printed', 'QR Printed At', 'QR Inserted', 'Quick Print']), want = parseInt(ev.d, 10) || 0;
-  for (var back = 0; back <= 1; back++) {
-    var stamp = Utilities.formatDate(new Date(ev.t - back * 60000), scriptTz_(), 'd MMM, h:mm a'), list = [];
+// stamps: the print times to try. want: how many cards the line says.
+function oldPrintChanges_(sh, map, stamps, want) {
+  var snap = undoSnap_(sh, map, ['QR Printed', 'QR Printed At', 'QR Inserted', 'Quick Print']);
+  for (var back = 0; back < stamps.length; back++) {
+    var stamp = stamps[back], list = [];
     snap.ids.forEach(function (id, i) {
       if (!id || snap.cols['QR Printed At'][i] !== stamp || !isYes_(snap.cols['QR Printed'][i])) return;
       var c = { id: id, h: ['QR Printed At'], o: [''], n: [stamp] };
@@ -150,23 +141,52 @@ function undoWalkin_(sh, map, id) {
   return { ok: true, done: 1, skipped: 0, registrant: reg };
 }
 
+// Finds what to undo. body.key = a line in the Change log; body.event = a number on the Dashboard's live list.
+// Either way it ends up as the line in the Log tab, so both lists agree on what has been undone.
+function undoTarget_(body) {
+  var sh = logSheet_(), last = sh.getLastRow(), feed = readFeed_().items, ev = null, key = String(body.key || ''), t = null;
+  if (!key) {
+    ev = feed.filter(function (x) { return x.s === parseInt(body.event, 10); })[0];
+    if (!ev) return null;
+    key = ev.k || '';
+  }
+  var stampOf = function (ms) { return Utilities.formatDate(new Date(ms), scriptTz_(), 'd MMM, h:mm a'); };
+  var stamps = ev ? [stampOf(ev.t), stampOf(ev.t - 60000)] : [];
+  var rows = last < 2 ? [] : sh.getRange(2, 1, last - 1, LOG_OF_COL).getValues();
+  for (var i = rows.length - 1; i >= 0 && !t; i--) {
+    var v = rows[i], mine = logRowKey_(v), a = logActionOf_(String(v[3]));
+    var hit = key ? mine === key : (mine.charAt(0) === '~' && a === (ev.a === 'toggleLost' ? 'setLost' : ev.a) && String(v[4]) === ev.id && stamps.indexOf(String(v[0])) !== -1);
+    if (!hit) continue;
+    var cells = Number(String(v[LOG_KEY_COL - 1]).split('.')[1]) || 0;
+    t = { a: a, id: String(v[4]), d: a === 'undo' ? String(v[6]) : '', label: String(v[3]), detail: String(v[6]), k: mine, stamps: [String(v[0])], n: parseInt(v[6], 10) || 0,
+      data: cells ? sh.getRange(i + 2, LOG_DATA_COL, 1, cells).getValues()[0].join('') : '' };
+  }
+  if (!t && ev) t = { a: ev.a, id: ev.id, d: ev.d, label: '', detail: '', k: '', stamps: stamps, n: parseInt(ev.d, 10) || 0, data: '' };   // its log line is gone
+  if (!t) return null;
+  if (!ev) ev = feed.filter(function (x) { return x.k ? x.k === t.k : x.a === t.a && x.id === t.id && [stampOf(x.t), stampOf(x.t - 60000)].indexOf(t.stamps[0]) !== -1; })[0];
+  if (ev) { t.s = ev.s; t.d = ev.d; if (!t.data && typeof ev.u === 'string') t.old = ev.u; }
+  if (!t.d) t.d = t.label + (t.detail ? ': ' + t.detail : '');
+  t.gone = !!(t.k && logUndone_(rows.map(function (v) { return [v[LOG_KEY_COL - 1], v[LOG_OF_COL - 1]]; }))[t.k]);
+  return t;
+}
+
 function undoAction_(body) {
-  var want = parseInt(body.event, 10), items = readFeed_().items;
-  var ev = items.filter(function (x) { return x.s === want; })[0];
-  if (!ev) return { ok: false, error: 'That’s too old to undo now.' };
-  if (undoneEvents_(items)[ev.s]) return { ok: false, error: 'That’s already been undone.' };
-  if (/^reset/.test(ev.a) && !isAdminDevice_(body.deviceId)) return { ok: false, error: 'admin only' };
+  var t = undoTarget_(body);
+  if (!t) return { ok: false, error: 'That line isn’t there any more.' };
+  if (t.gone) return { ok: false, error: 'That’s already been undone.' };
+  if (/^reset/.test(t.a) && !isAdminDevice_(body.deviceId)) return { ok: false, error: 'admin only' };
   ensureColumns_();
   var sh = getSheet_(SHEET_REGISTRANTS), map = headerMap_(sh), out, list;
-  if (ev.a === 'registerWalkin') out = undoWalkin_(sh, map, ev.id);
+  if (t.a === 'registerWalkin') out = undoWalkin_(sh, map, t.id);
   else {
-    try { list = ev.u ? loadUndo_(ev.u) : ev.a === 'markPrinted' ? oldPrintChanges_(sh, map, ev) : []; } catch (err) { list = []; }
+    try { list = t.data ? unpackUndo_(t.data) : t.old ? loadUndo_(t.old) : t.a === 'markPrinted' ? oldPrintChanges_(sh, map, t.stamps, t.n) : []; } catch (err) { list = []; }
     if (!list.length) return { ok: false, error: 'There’s nothing saved to undo that one.' };
     out = putBack_(sh, map, list, body);
   }
   if (!out.ok) return out;
-  out.of = ev.s;
-  out.detail = 'Undid: ' + String(ev.d).replace(/^Undid: Undid: /, '') + (out.skipped ? ' (' + out.skipped + ' changed since, left alone)' : '');
+  if (t.s) out.of = t.s;
+  if (t.k) out.ofKey = t.k;
+  out.detail = ('Undid: ' + t.d).replace(/^Undid: Undid: /, 'Redid: ').replace(/^Undid: Redid: /, 'Undid: ') + (out.skipped ? ' (' + out.skipped + ' changed since, left alone)' : '');
   return out;
 }
 

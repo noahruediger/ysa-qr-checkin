@@ -15,6 +15,11 @@
 
 var SHEET_LOG = 'Log';
 var LOG_HEADERS = ['Time', 'Staff', 'Device', 'Action', 'QR ID', 'Name', 'Detail'];
+// Then, for the app's Change log and Undo buttons (hidden columns): this line's own code ("u1a2b3c4d5e.1", the
+// number is how many cells of undo data follow), the code of the line it undid, and what each cell was before
+// and after. Clearing or sorting them only costs the Undo buttons.
+var LOG_EXTRA = ['Undo Code', 'Undoes', 'Undo Data', 'Undo Data 2', 'Undo Data 3', 'Undo Data 4'];
+var LOG_KEY_COL = 8, LOG_OF_COL = 9, LOG_DATA_COL = 10, LOG_PAGE = 50;
 
 function logSheet_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -25,6 +30,17 @@ function logSheet_() {
     sh.setFrozenRows(1);
     sh.getRange(1, 1, sh.getMaxRows(), 1).setNumberFormat('@');   // keep "12 Nov, 9:42 AM" as text
   }
+  var cache = CacheService.getScriptCache();
+  if (!cache.get('logCols2')) {
+    var width = LOG_HEADERS.length + LOG_EXTRA.length;
+    if (sh.getMaxColumns() < width) sh.insertColumnsAfter(sh.getMaxColumns(), width - sh.getMaxColumns());
+    if (String(sh.getRange(1, LOG_KEY_COL).getValue()) !== LOG_EXTRA[0]) {
+      sh.getRange(1, LOG_KEY_COL, sh.getMaxRows(), LOG_EXTRA.length).setNumberFormat('@');
+      sh.getRange(1, LOG_KEY_COL, 1, LOG_EXTRA.length).setValues([LOG_EXTRA]).setFontWeight('bold');
+      sh.hideColumns(LOG_KEY_COL, LOG_EXTRA.length);
+    }
+    cache.put('logCols2', '1', 21600);
+  }
   return sh;
 }
 
@@ -34,7 +50,9 @@ var LOG_LABELS = {
   markTask: 'Check-in list', resetPrinted: 'Reset printing', resetCheckins: 'Reset check-in data', registerWalkin: 'Walk-in signed up',
   resetWalkins: 'Reset scanned walk-ins',
   regSubmit: 'Self-registered', clearReprint: 'Reprint done', trashCard: 'Card trashed',
-  setQuickPrint: 'Quick print list', markFobPrinted: 'Fob labels printed', setPhoto: 'Photo retaken', addPerson: 'Person added at desk', staffRegister: 'Signed up by staff', undo: 'Undo'
+  setQuickPrint: 'Quick print list', markFobPrinted: 'Fob labels printed', setPhoto: 'Photo retaken', addPerson: 'Person added at desk', staffRegister: 'Signed up by staff', undo: 'Undo',
+  setStaffAccess: 'Staff access changed', registerStaff: 'Phone signed up', reportProblem: 'Problem reported', setProblemStatus: 'Problem updated',
+  walkinClear: 'Walk-in details deleted', walkinSubmit: 'Walk-in filled in their details'
 };
 
 var LOG_PREP_ = { printed: 'QR printed', qr: 'QR attached', fob: 'Fob attached', fobprinted: 'Fob label printed', foblabel: 'Fob labelled' };
@@ -59,7 +77,8 @@ function logAction_(body, out) {
     else if (a === 'undo') detail = String(out.detail || '');
     else if (a === 'trashCard') detail = 'Back to not printed and not attached';
     var ids = a === 'markPrinted' || a === 'resetCheckins' ? '' : String(body.id || (r && r.id) || '');
-    appendRecord_(logSheet_(), [
+    // appendRow, because Sheets does it in one step: two phones saving at once can't land on the same line.
+    logSheet_().appendRow(logLine_(out, [
       nowStamp_(),
       String(body.by || '').slice(0, 60),
       String(body.deviceId || '').slice(0, 40),
@@ -67,8 +86,78 @@ function logAction_(body, out) {
       ids,
       r ? String(r.name || '').trim() : '',
       detail
-    ]);
+    ]));
   } catch (err) { /* the change itself already worked; never fail it over the log */ }
+}
+
+function newLogKey_() { return 'u' + Utilities.getUuid().replace(/-/g, '').slice(0, 11); }
+
+// Adds the hidden columns to a log line.
+function logLine_(out, cells) {
+  var data = String(out && out._data || ''), parts = [];
+  for (var i = 0; i < data.length; i += UNDO_CELL) parts.push(data.slice(i, i + UNDO_CELL));
+  return cells.concat([(out && out._key || newLogKey_()) + '.' + parts.length, String(out && out.ofKey || '')], parts);
+}
+
+// Things worth a line in the Change log that don't change anyone's row.
+var LOG_ONLY = { setStaffAccess: 1, registerStaff: 1, reportProblem: 1, setProblemStatus: 1, walkinClear: 1 };
+function logOnly_(body, out) {
+  var a = body.action, name = '', detail = '';
+  if (a === 'registerStaff' && !out.isNew) return;   // phones say hello every time they open
+  if (a === 'setStaffAccess') {
+    var who = (out.staff || []).filter(function (s) { return String(s.id || s.deviceId) === String(body.target); })[0];
+    name = who ? String(who.name || '') : '';
+    detail = [body.status, body.role].filter(function (x) { return x; }).join(', ');
+  } else if (a === 'reportProblem') detail = String(body.text || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  else if (a === 'setProblemStatus') detail = String(body.status || '');
+  else if (a === 'registerStaff') name = String(body.name || '');
+  addLogLine_([nowStamp_(), String(body.by || '').slice(0, 60), String(body.deviceId || '').slice(0, 40), LOG_LABELS[a], a === 'walkinClear' ? String(body.id || '') : '', name.slice(0, 60), detail]);
+}
+function addLogLine_(cells) {
+  try { logSheet_().appendRow(logLine_(null, cells)); } catch (err) { /* only a record */ }
+}
+
+// ---------- Other > Change log ----------
+// A line from before lines had codes is known by its time, action and person.
+function logRowKey_(v) {
+  var k = String(v[LOG_KEY_COL - 1] || '').split('.')[0];
+  return k || '~' + [v[0], v[3], v[4]].join('|');
+}
+function logActionOf_(label) {
+  if (label === LOG_LABELS.setLost) return 'setLost';
+  for (var a in LOG_LABELS) if (LOG_LABELS[a] === label) return a;
+  return '';
+}
+// Codes of the lines that have been undone. An undo that was undone itself doesn't count.
+function logUndone_(codes) {
+  var gone = {};
+  for (var i = codes.length - 1; i >= 0; i--) {
+    var of = String(codes[i][1] || '');
+    if (of && !gone[String(codes[i][0]).split('.')[0]]) gone[of] = true;
+  }
+  return gone;
+}
+function logCodes_(sh) {
+  var n = sh.getLastRow() - 1;
+  return n < 1 ? [] : sh.getRange(2, LOG_KEY_COL, n, 2).getValues();
+}
+
+// doGet action=log. Newest first, 50 at a time: before=<row> for older ones, after=<row> for ones added since.
+function logPage_(p) {
+  var sh = logSheet_(), last = sh.getLastRow(), rev = getRevNumber_();
+  if (last < 2) return { ok: true, rows: [], more: false, top: 1, gone: [], rev: rev };
+  var before = parseInt(p && p.before, 10) || last + 1, after = parseInt(p && p.after, 10) || 0;
+  var to = Math.min(last, before - 1), from = after ? Math.max(2, after + 1) : Math.max(2, to - LOG_PAGE + 1);
+  if (after && last - after > 400) from = last - 399;
+  var rows = to < from ? [] : sh.getRange(from, 1, to - from + 1, LOG_OF_COL).getValues();
+  var out = [];
+  rows.forEach(function (v, i) {
+    if (!String(v[3]).trim()) return;
+    var a = logActionOf_(String(v[3])), key = logRowKey_(v);
+    out.push({ r: from + i, k: key, t: isDate_(v[0]) ? String(asAppTime_(v[0])) : String(v[0]), by: String(v[1]), a: a, l: String(v[3]), id: String(v[4]), n: String(v[5]).trim(), d: String(v[6]),
+      u: Number(String(v[LOG_KEY_COL - 1]).split('.')[1]) > 0 || a === 'markPrinted' || a === 'registerWalkin' ? 1 : 0 });
+  });
+  return { ok: true, rows: out.reverse(), more: !after && from > 2, top: last, gone: Object.keys(logUndone_(logCodes_(sh))), rev: rev };
 }
 
 function isTrue_(v) { return v === true || String(v).toLowerCase() === 'true'; }

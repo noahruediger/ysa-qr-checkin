@@ -178,6 +178,8 @@ function col_(map, name) {
   return idx;
 }
 
+function actualName_(first, last) { return (String(first == null ? '' : first) + ' ' + String(last == null ? '' : last)).replace(/\s+/g, ' ').trim(); }
+
 function rowToRegistrant_(row, map) {
   // Reading is forgiving: a column the sheet doesn't have just reads as blank. (Writes still
   // need their column, and QR ID is always required.)
@@ -193,7 +195,9 @@ function rowToRegistrant_(row, map) {
   var fu = followUps_(row, map);
   return {
     id: String(row[col_(map, 'QR ID') - 1]).trim(),
-    name: String((g('Preferred Name') || g('First Name')) + ' ' + g('Last Name')).trim(),
+    // Their actual name. The preferred one is only sent when it's different, so searching it still finds them.
+    name: actualName_(g('First Name') || g('Preferred Name'), g('Last Name')),
+    preferred: actualName_(g('Preferred Name'), '').toLowerCase() === actualName_(g('First Name'), '').toLowerCase() ? null : (opt('Preferred Name')),
     firstName: g('First Name'),
     lastName: g('Last Name'),
     ward: g('Ward'),
@@ -502,6 +506,8 @@ function doGet(e) {
     if (action === 'heartbeat') return jsonOut_(staffHeartbeat_(e.parameter));   // Staff.gs
     if (action === 'regLink') return jsonOut_(regLink_(e.parameter));           // Register.gs
     if (action === 'regWatch') return jsonOut_(regWatch_(e.parameter));         // Register.gs
+    if (action === 'log') return jsonOut_(logPage_(e.parameter));   // Log.gs
+    if (action === 'printList') return jsonOut_(printList_());      // Lists.gs
     if (action === 'walkinLink') return jsonOut_(walkinLink_(e.parameter));     // WalkinSelf.gs
     if (action === 'walkinWaiting') return jsonOut_(walkinWaiting_());         // WalkinSelf.gs
     if (action === 'walkinPhoto') return jsonOut_(walkinPhoto_(e.parameter));  // WalkinSelf.gs
@@ -530,7 +536,9 @@ function doPost(e) {
       var blockedP = accessError_(body.deviceId);
       if (blockedP) return jsonOut_({ ok: false, error: blockedP });
     }
-    return jsonOut_(handlePost_(body));
+    var res = handlePost_(body);
+    if (res && res.ok && LOG_ONLY[body.action]) logOnly_(body, res);   // Log.gs
+    return jsonOut_(res);
   } catch (err) {
     return jsonOut_({ ok: false, error: String(err) });
   }
@@ -551,10 +559,13 @@ function withSheetLock_(fn) {
 
 function commitWrite_(body, out) {
   if (out && out.ok && typeof REV_ACTIONS !== 'undefined' && REV_ACTIONS[body.action]) {
+    // Outside the lock on purpose: holding it here made check-in several times slower with six phones.
+    out._key = newLogKey_();              // Log.gs
+    out._data = packUndo_(out._undo);     // Undo.gs
     bumpRev_(body, out);      // Live.gs
     logAction_(body, out);    // Log.gs
   }
-  if (out) delete out._undo;
+  if (out) { delete out._undo; delete out._key; delete out._data; }
   return out;
 }
 
