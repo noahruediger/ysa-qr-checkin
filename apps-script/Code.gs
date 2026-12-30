@@ -507,6 +507,7 @@ function doGet(e) {
     if (action === 'regLink') return jsonOut_(regLink_(e.parameter));           // Register.gs
     if (action === 'regWatch') return jsonOut_(regWatch_(e.parameter));         // Register.gs
     if (action === 'log') return jsonOut_(logPage_(e.parameter));   // Log.gs
+    if (action === 'helpers') return jsonOut_(listHelpers_());      // Helpers.gs
     if (action === 'printList') return jsonOut_(printList_());      // Lists.gs
     if (action === 'walkinLink') return jsonOut_(walkinLink_(e.parameter));     // WalkinSelf.gs
     if (action === 'walkinWaiting') return jsonOut_(walkinWaiting_());         // WalkinSelf.gs
@@ -944,6 +945,7 @@ function handlePost_(body) {
   if (action === 'setProblemStatus') return withSheetLock_(function () { return setProblemStatus_(body); });  // Problems.gs
   if (action === 'registerStaff') return withSheetLock_(function () { return registerStaff_(body); });        // Staff.gs
   if (action === 'setStaffAccess') return withSheetLock_(function () { return setStaffAccess_(body); });      // Staff.gs (Super Admin only)
+  if (action === 'helperFob') return withSheetLock_(function () { return helperFob_(body); });   // Helpers.gs
   if (action === 'setPhoto') return setPhoto_(body);             // Signup.gs
   if (action === 'staffRegister') return staffRegister_(body);   // Register.gs
   if (action === 'addPerson') {

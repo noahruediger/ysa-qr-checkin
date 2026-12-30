@@ -23,5 +23,6 @@ echo "backend tests OK"
 node .overnight/test-selfreg.js > /dev/null
 node .overnight/test-walkin.js > /dev/null
 node .overnight/test-undo.js > /dev/null
+node .overnight/test-helpers.js > /dev/null
 echo "registration tests OK"
 echo "check.sh: all OK"
