@@ -1400,6 +1400,9 @@
     overflow: hidden;
   }
   /* ---------- List printer: A4 landscape tables ---------- */
+  .helper-row { flex-direction: row; align-items: center; gap: 12px; cursor: pointer; }
+  .helper-row .pickup-check { height: 44px; }
+  .helper-key { display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line); font-size: 11.5px; font-weight: 600; vertical-align: 1px; }
   .list-page { width: 297mm; height: 209mm; box-sizing: border-box; padding: 8mm; background: #fff; color: #000; font-family: Arial, Helvetica, sans-serif; overflow: hidden; position: relative; break-after: page; page-break-after: always; }
   .list-page:last-child { break-after: auto; page-break-after: auto; }
   .list-page-head { display: flex; justify-content: space-between; align-items: flex-end; height: 9mm; padding-bottom: 1.5mm; box-sizing: border-box; font-size: 9pt; }
@@ -2114,9 +2117,9 @@
   // A request that never returns is cut off by trackedFetch's timeout, and a busy Sheet
   // answers "busy" (script lock), so neither can stall this pump.
   var WRITE_STORE = "qrCheckinWriteQueue";
-  var DURABLE_ACTIONS = { checkin: 1, uncheckin: 1, markTask: 1, markPickedUp: 1, setLost: 1, markPrinted: 1, clearReprint: 1, trashCard: 1, setQuickPrint: 1, markFobPrinted: 1, setPhoto: 1, staffRegister: 1, undo: 1 };
+  var DURABLE_ACTIONS = { checkin: 1, uncheckin: 1, markTask: 1, markPickedUp: 1, setLost: 1, markPrinted: 1, clearReprint: 1, trashCard: 1, setQuickPrint: 1, markFobPrinted: 1, setPhoto: 1, staffRegister: 1, undo: 1, helperFob: 1 };
   // For these, a no from the Sheet is an answer to show, not something to send again.
-  var ASK_ONCE = { setPhoto: 1, staffRegister: 1, undo: 1 };
+  var ASK_ONCE = { setPhoto: 1, staffRegister: 1, undo: 1, helperFob: 1 };
   var durableQueue = [];
   var memQueue = [];
   var writeBusy = false;
@@ -2161,6 +2164,7 @@
     if (!next || !prev) return false;
     if (isCheckAction(next.action) && isCheckAction(prev.action)) return !!next.id && next.id === prev.id;
     if (next.action !== prev.action) return false;
+    if (next.action === "helperFob") return next.helper === prev.helper;
     if (next.action === "markTask") return next.id === prev.id && next.task === prev.task;
     if (next.action === "markPickedUp" || next.action === "setLost" || next.action === "setQuickPrint") return !!next.id && next.id === prev.id;
     return false;
@@ -2430,6 +2434,7 @@
       case "setQuickPrint": what = p.value ? "Added to the quick print list" : "Took off the quick print list"; break;
       case "markFobPrinted": what = "Marked " + (p.ids || []).length + " fob labels printed"; who = ""; break;
       case "setPhoto": what = "New photo"; break;
+      case "helperFob": what = p.value ? "Helper fob given" : "Helper fob unticked"; who = p.name || ""; break;
       case "addPerson": what = "New person"; who = ((p.firstName || "") + " " + (p.lastName || "")).trim(); break;
       case "staffRegister": what = "Registration form"; break;
       default: what = String(p.action || "Change");
@@ -5213,6 +5218,61 @@
     '</div>';
   }
 
+  // ---------- Other > Helpers ----------
+  // AV, medical, security and couples: a room and a fob, no lanyard. One row on the Helpers tab = one fob.
+  var helpers = null, helperErr = "", helperTimer = null, helperWrites = 0;
+  function onHelpersPage() { return view.screen === "tab" && view.activeTab === "other" && view.otherPage === "helpers"; }
+  function watchHelpers() {
+    if (helperTimer || !BACKEND_URL || !onHelpersPage()) return;
+    helperTimer = 1;
+    var writes = helperWrites, again = function () { helperTimer = setTimeout(function () { helperTimer = null; watchHelpers(); }, 8000); };
+    if (document.hidden) { again(); return; }
+    trackedFetch(apiUrl({ action: "helpers" })).then(function (d) {
+      if (!d || !d.ok) throw (d && d.error) || "no answer";
+      return { list: d.helpers || [], err: "" };
+    }).catch(function (e) { return { list: helpers, err: friendlyErr(e && e.message || e) }; }).then(function (r) {
+      again();
+      if (writes !== helperWrites) return;   // a tick was saved meanwhile, so this answer may be older
+      var same = JSON.stringify(r.list) === JSON.stringify(helpers) && r.err === helperErr;
+      helpers = r.list; helperErr = r.err;
+      if (!same && onHelpersPage()) renderKeepingScroll();
+    });
+  }
+  function helperGiven(h) {   // a tick still on its way to the Sheet counts
+    for (var i = durableQueue.length - 1; i >= 0; i--) { var p = durableQueue[i].payload; if (p.action === "helperFob" && p.helper === h.k) return !!p.value; }
+    return !!h.given;
+  }
+  function tapHelper(key) {
+    var h = (helpers || []).filter(function (x) { return x.k === key; })[0];
+    if (!h) return;
+    helperErr = "";
+    apiPost({ action: "helperFob", helper: key, name: h.name, value: !helperGiven(h) }).then(function (res) {
+      helperWrites++;
+      if (res && res.helpers) helpers = res.helpers;
+      if (res && res.ok === false) helperErr = friendlyErr(res.error);
+      if (onHelpersPage()) renderKeepingScroll();
+    }, function () { if (onHelpersPage()) renderKeepingScroll(); });
+    renderKeepingScroll();
+  }
+  function helpersHtml() {
+    if (!BACKEND_URL) return '<div class="empty-note">Connect to the Sheet to see the helpers.</div>';
+    var err = helperErr ? '<div class="field-error">' + esc(helperErr.charAt(0).toUpperCase() + helperErr.slice(1)) + '</div>' : '';
+    if (!helpers) return err || '<div class="empty-note">Loading&hellip;</div>';
+    if (!helpers.length) return err + '<div class="empty-note">Nobody is on the Helpers tab of the Sheet.</div>';
+    var tags = [], by = {};
+    helpers.forEach(function (h) { var t = h.tag || "Other"; if (!by[t]) { by[t] = []; tags.push(t); } by[t].push(h); });
+    return err + '<div class="list-total">' + helpers.filter(helperGiven).length + ' of ' + helpers.length + ' fobs given</div>' + tags.map(function (t) {
+      var n = by[t].filter(helperGiven).length, all = n === by[t].length;
+      return '<div class="slot-head' + (all ? ' is-complete' : '') + '"><span class="slot-time">' + esc(t) + '</span><span class="slot-count"><span class="slot-count-num">' + n + ' / ' + by[t].length + '</span><span class="slot-count-label">fobs given' + (all ? ' &#10003;' : '') + '</span></span></div>' +
+        '<div class="lanyard-list">' + by[t].map(function (h) {
+          var on = helperGiven(h), level = /^house$/i.test(h.level) ? h.level : h.level ? h.level + " level" : "";
+          return '<button class="lookup-item helper-row" data-action="tapHelper" data-key="' + esc(h.k) + '" type="button" role="checkbox" aria-checked="' + on + '"><span class="pickup-check' + (on ? ' is-checked' : '') + '" aria-hidden="true">&#10003;</span>' +
+            '<span class="lookup-text"><span class="lookup-name">' + esc(h.name) + (/master/i.test(h.key) ? ' <span class="helper-key">Master key</span>' : '') + '</span>' +
+            '<span class="lookup-meta"><b>' + esc([h.block, h.room].filter(Boolean).join(" ")) + '</b> &middot; ' + esc([h.college, level].filter(Boolean).join(", ")) + '</span></span></button>';
+        }).join("") + '</div>';
+    }).join("");
+  }
+
   // ---------- Other > List printer ----------
   // Paper lists, A4 landscape. LISTS: each can be switched on or off.
   var LISTS = [
@@ -6138,6 +6198,7 @@
         if (rr) { rr.qrPrinted = true; if (!rr.qrPrintedAt) rr.qrPrintedAt = nowTime(); rr.needsReprint = false; if (rr.quickPrint === "waiting") rr.quickPrint = "printed"; }
       });
     }
+    if (p.action === "helperFob" && res && res.helpers) { helpers = res.helpers; helperWrites++; }
     setConnStatus("Connected — live off the Sheet", true);
     if (typeof view !== "undefined" && view && !viewBlocksRefreshRender()) renderKeepingScroll();
   }
@@ -6568,6 +6629,7 @@
     notready: '<path d="M8 3l4 6 4-6"/><rect x="6" y="9" width="12" height="12" rx="1.6"/><path d="M10 13l4 4M14 13l-4 4"/>',
     lanyard: '<path d="M8 3l4 6 4-6"/><rect x="6" y="9" width="12" height="12" rx="1.6"/><path d="M9.5 15.2l1.8 1.8 3.2-3.6"/>',
     envelope: '<rect x="3" y="6" width="18" height="13" rx="1.6"/><path d="M3.5 7.5l8.5 6 8.5-6"/>',
+    helpers: '<circle cx="8" cy="12" r="4"/><path d="M12 12h9M17.5 12v3.5M21 12v2.5"/>',
     lists: '<path d="M7 9V4h10v5"/><rect x="3.5" y="9" width="17" height="7.5" rx="1.3"/><path d="M7 13.5h10V20.5H7z"/><path d="M9.5 16h5M9.5 18.3h5"/>',
     changelog: '<path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 4.5v4h4"/><path d="M12 8v4.3l3 1.7"/>',
     lanyardqr: '<path d="M4 8.5V6a2 2 0 0 1 2-2h2.5M15.5 4H18a2 2 0 0 1 2 2v2.5M20 15.5V18a2 2 0 0 1-2 2h-2.5M8.5 20H6a2 2 0 0 1-2-2v-2.5M7 12h10"/>',
@@ -8363,6 +8425,11 @@
               '<span class="lookup-name">Walk-ins</span>' +
               '<span class="lookup-meta">' + walkinCountAll + ' signed up on the day</span>' +
             '</span></button>' +
+            '<button class="lookup-item has-avatar" data-action="otherPage" data-page="helpers" type="button">' +
+              otherIcon("helpers") + '<span class="lookup-text">' +
+              '<span class="lookup-name">Helpers</span>' +
+              '<span class="lookup-meta">AV, medical, security and couples: fobs</span>' +
+            '</span></button>' +
             '<button class="lookup-item has-avatar" data-action="otherPage" data-page="lists" type="button">' +
               otherIcon("lists") + '<span class="lookup-text">' +
               '<span class="lookup-name">List printer</span>' +
@@ -8377,12 +8444,15 @@
         return;
       }
 
-      var pageTitle = view.otherPage === "lists" ? "List printer" : view.otherPage === "changelog" ? "Change log" : view.otherPage === "notready" ? "No lanyard yet" : view.otherPage === "lanyardqr" ? (view.scanJob ? scanJob().title : "Quick scanner") : view.otherPage === "followups" ? "Follow-ups" : view.otherPage === "airport" ? "Airport pickup" : (view.otherPage === "dietary" ? "Dietary requirements" : (view.otherPage === "walkins" ? "Walk-ins" : "Team rosters"));
+      var pageTitle = view.otherPage === "helpers" ? "Helpers" : view.otherPage === "lists" ? "List printer" : view.otherPage === "changelog" ? "Change log" : view.otherPage === "notready" ? "No lanyard yet" : view.otherPage === "lanyardqr" ? (view.scanJob ? scanJob().title : "Quick scanner") : view.otherPage === "followups" ? "Follow-ups" : view.otherPage === "airport" ? "Airport pickup" : (view.otherPage === "dietary" ? "Dietary requirements" : (view.otherPage === "walkins" ? "Walk-ins" : "Team rosters"));
       caption.textContent = "Tap Back to return to the other lists.";
 
       var body = "";
       if (view.otherPage === "changelog") {
         body = changeLogHtml();
+      } else if (view.otherPage === "helpers") {
+        body = helpersHtml();
+        watchHelpers();
       } else if (view.otherPage === "lists") {
         body = listPrinterHtml();
       } else if (view.otherPage === "notready") {
@@ -9721,6 +9791,7 @@
       else if (action === "presetDelete") { view.confirm = { kind: "deletePreset", scope: pscopeOf(t) }; render(); }
       else if (action === "otherPage") setOtherPage(t.getAttribute("data-page"));
       else if (action === "listSort") { listPrefs.sort = t.getAttribute("data-sort"); saveListPrefs(); renderKeepingScroll(); }
+      else if (action === "tapHelper") tapHelper(t.getAttribute("data-key"));
       else if (action === "listRetry") { openListPrinter(); renderKeepingScroll(); }
       else if (action === "printLists") printLists();
       else if (action === "logMore") { loadLog("more"); renderKeepingScroll(); }
