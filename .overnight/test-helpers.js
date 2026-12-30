@@ -1,19 +1,27 @@
-// node .overnight/test-helpers.js — the Helpers tab, against the local Apps Script mock.
+// node .overnight/test-helpers.js — helpers live on their own tab but work like anyone else.
 'use strict';
 const assert = require('assert'); const gas = require('./gas-mock');
-const H = ['First Name', 'Last Name', 'Tag', 'College', 'Block', 'Level', 'Room Number', 'Key', 'Fob Given', 'Check'];
-const g = gas.load({ Registrants: [['QR ID', 'First Name', 'Last Name'], ['YSA-0001', 'A', 'B']], Helpers: [H,
-  ['Pat & Lee', 'Doe', 'Medical', 'Cromwell', 'Lockley', 'Mid', 179, 'Master key', false, ''], ['Pat & Lee', 'Doe', 'Couple', 'Cromwell', 'Steele Craik', 'House', '220', 'Room fob', false, ''], ['', '', '', '', '', '', '', '', false, '']] });
-g._props.REQUIRE_APPROVAL = 'false';
-const tab = () => g._ss.getSheetByName('Helpers')._data();
-let l = g.get({ action: 'helpers' }); if (!l.ok) console.log(l); assert.ok(l.ok); assert.strictEqual(l.helpers.length, 2);   // same couple, two rooms, two lines
-const b = l.helpers[1]; assert.strictEqual(b.room, '220'); assert.strictEqual(b.given, false);
-let r = g.post({ action: 'helperFob', helper: b.k, value: true, by: 'Zed', deviceId: 'd' }); assert.ok(r.ok);
-assert.deepStrictEqual(r.helpers.map(h => h.given), [false, true]); assert.strictEqual(tab()[1][8], false); assert.strictEqual(tab()[2][8], true);
-g.post({ action: 'helperFob', helper: b.k, value: true }); assert.strictEqual(tab()[2][8], true);   // sent twice is fine
-[tab()[1], tab()[2]] = [tab()[2], tab()[1]];
-r = g.post({ action: 'helperFob', helper: b.k, value: false }); assert.strictEqual(r.helpers.filter(h => h.given).length, 0);   // still right after sorting
-assert.strictEqual(g.post({ action: 'helperFob', helper: 'nobody', value: true }).ok, false);
-const log = g._ss.getSheetByName('Log')._data(); assert.ok(log.some(x => x[3] === 'Helper fob' && x[5] === 'Pat & Lee Doe (Steele Craik 220)' && x[6] === 'Fob given'));
-g._props.ACCESS_CODE = 's'; assert.strictEqual(g.get({ action: 'helpers' }).error, 'locked');
-console.log('helpers tests passed');
+let n = 0; function t(name, fn) { fn(); n++; console.log('ok -', name); }
+const R = ['QR ID', 'First Name', 'Last Name', 'Ticket', 'College', 'Block', 'Room Number', 'Team', 'QR Printed', 'Fob Received', 'Pack Given', 'Checked In', 'Quick Print'];
+const H = ['QR ID', 'First Name', 'Last Name', 'Tag', 'College', 'Block', 'Level', 'Room Number', 'Key', 'Fob Received', 'Check'];
+const fresh = () => { const g = gas.load({ Registrants: [R, ['YSA-0001', 'Ann', 'Lee', 'On-site', 'Cromwell', 'North', '1', 'Green', 'No', 'No', 'No', 'No', 'Yes'], ['YSA-0002', 'Bo', 'Kay', 'On-site', 'Cromwell', 'Lockley', '171', 'Red', 'No', 'No', 'No', 'No', '']],
+  Helpers: [H, ['YSA-H001', 'Pat', 'Doe', 'Medical', 'Cromwell', 'Lockley', 'Mid', 179, 'Master key', 'No', 'x'], ['YSA-H002', 'Lee', 'Doe', 'Couple', 'Cromwell', 'Steele Craik', 'House', '216', 'Room fob', 'No', ''], ['YSA-0002', 'Bo', 'Kay', 'AV', 'Cromwell', 'Lockley', 'Top', '180', 'Room fob', '', '']] });
+  g._props.REQUIRE_APPROVAL = 'false'; return g; };
+const tab = (g, s, id) => { const d = g._ss.getSheetByName(s)._data(), r = d.find(x => x[0] === id); return h => r[d[0].indexOf(h)]; };
+t('sent apart from the attendees', () => { const g = fresh(); for (const q of [{}, { offset: 0, limit: 1 }]) { const l = g.get(Object.assign({ action: 'list' }, q));
+  assert.ok(l.registrants.every(r => !/H/.test(r.id))); assert.deepStrictEqual(l.helpers.map(r => [r.id, r.name, r.role, r.masterKey, r.room, r.onsite, r.formDone]), [['YSA-H001', 'Pat Doe', 'Medical', true, '179', true, true], ['YSA-H002', 'Lee Doe', 'Couple', false, '216', true, true]]);
+  assert.deepStrictEqual(l.helperRoles, { 'YSA-0002': { role: 'AV', masterKey: false, room: 'Lockley 180' } }); if (l.total) assert.strictEqual(l.total, 2); assert.deepStrictEqual(l.helpers[0].issues, []); } });
+t('the fob is the whole check-in, and lands on the Helpers tab', () => { const g = fresh(); g.get({ action: 'list' }); const before = JSON.stringify(g._ss.getSheetByName('Registrants')._data());
+  const r = g.post({ action: 'markTask', id: 'YSA-H001', task: 'fobgiven', value: true, by: 'Zed' }); assert.ok(r.ok, r.error); assert.ok(r.registrant.fobGiven && r.registrant.checkedIn);
+  assert.strictEqual(tab(g, 'Helpers', 'YSA-H001')('Fob Received'), 'Yes'); assert.strictEqual(JSON.stringify(g._ss.getSheetByName('Registrants')._data()), before);
+  const a = g.post({ action: 'markTask', id: 'YSA-0001', task: 'fobgiven', value: true }); assert.ok(a.registrant.fobGiven && !a.registrant.checkedIn); assert.strictEqual(tab(g, 'Registrants', 'YSA-0001')('Fob Received'), 'Yes'); });
+t('quick print, then one batch with both kinds, then undo it', () => { const g = fresh(); assert.strictEqual(g.post({ action: 'setQuickPrint', id: 'YSA-H002', value: true }).registrant.quickPrint, 'waiting');
+  const p = g.post({ action: 'markPrinted', ids: ['YSA-0001', 'YSA-H002'], by: 'Zed' }); assert.ok(p.ok, p.error); assert.deepStrictEqual(p.printed, ['YSA-0001', 'YSA-H002']);
+  const st = () => [tab(g, 'Registrants', 'YSA-0001'), tab(g, 'Helpers', 'YSA-H002')].map(f => f('QR Printed') + '/' + f('Quick Print')); assert.deepStrictEqual(st(), ['Yes/Printed', 'Yes/Printed']);
+  const row = g.get({ action: 'log' }).rows.find(x => /printed/i.test(x.d || '') || x.a === 'markPrinted'); const u = g.post({ action: 'undo', key: row.k, deviceId: 'd' }); assert.ok(u.ok, u.error); assert.strictEqual(u.done, 2); assert.deepStrictEqual(st().map(x => x.split('/')[1]), ['Yes', 'Yes']); assert.ok(st().every(x => !/^Yes\//.test(x))); });
+t('undo one helper', () => { const g = fresh(); g.post({ action: 'markTask', id: 'YSA-H001', task: 'fobgiven', value: true }); const row = g.get({ action: 'log' }).rows[0]; const u = g.post({ action: 'undo', key: row.k }); assert.ok(u.ok, u.error); assert.ok(!u.registrant.fobGiven); assert.notStrictEqual(tab(g, 'Helpers', 'YSA-H001')('Fob Received'), 'Yes');
+  assert.ok(g.post({ action: 'markTask', id: 'YSA-0001', task: 'pack', value: true }).ok); });
+t('lost, details and trash card', () => { const g = fresh(); g.post({ action: 'setLost', id: 'YSA-H001', value: true }); g.get({ action: 'list' }); assert.ok(g.get({ action: 'rev' }).lost.some(x => x.id === 'YSA-H001')); assert.ok(g.get({ action: 'person', id: 'YSA-H001' }).details.some(d => d[0] === 'Tag' && d[1] === 'Medical')); assert.ok(g.post({ action: 'trashCard', id: 'YSA-H001' }).ok); });
+t('a row typed in without an ID gets the next one', () => { const g = fresh(); g._ss.getSheetByName('Helpers')._data().push(['', 'New', 'One', 'Security', 'Cromwell', '', '', '', '', '', '']); assert.deepStrictEqual(g.get({ action: 'list' }).helpers.map(r => r.id), ['YSA-H001', 'YSA-H002', 'YSA-H003']); assert.strictEqual(tab(g, 'Helpers', 'YSA-H003')('First Name'), 'New'); });
+t('no Helpers tab, or the old layout: nothing breaks', () => { const g = gas.load({ Registrants: [R, ['YSA-0001', 'Ann', 'Lee', 'On-site']], Helpers: [['First Name', 'Tag'], ['A', 'AV']] }); g._props.REQUIRE_APPROVAL = 'false'; assert.deepStrictEqual(g.get({ action: 'list' }).helpers, []); const e = gas.load({ Registrants: [R, ['YSA-0001', 'Ann', 'Lee', 'On-site']] }); e._props.REQUIRE_APPROVAL = 'false'; assert.ok(e.get({ action: 'list' }).ok); assert.strictEqual(e.post({ action: 'markTask', id: 'YSA-H001', task: 'fobgiven', value: true }).ok, false); });
+console.log(n + ' helpers tests passed');

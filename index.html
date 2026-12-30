@@ -1400,9 +1400,6 @@
     overflow: hidden;
   }
   /* ---------- List printer: A4 landscape tables ---------- */
-  .helper-row { flex-direction: row; align-items: center; gap: 12px; cursor: pointer; }
-  .helper-row .pickup-check { height: 44px; }
-  .helper-key { display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--line); font-size: 11.5px; font-weight: 600; vertical-align: 1px; }
   .list-page { width: 297mm; height: 209mm; box-sizing: border-box; padding: 8mm; background: #fff; color: #000; font-family: Arial, Helvetica, sans-serif; overflow: hidden; position: relative; break-after: page; page-break-after: always; }
   .list-page:last-child { break-after: auto; page-break-after: auto; }
   .list-page-head { display: flex; justify-content: space-between; align-items: flex-end; height: 9mm; padding-bottom: 1.5mm; box-sizing: border-box; font-size: 9pt; }
@@ -1575,6 +1572,8 @@
   .hold-card canvas { width: var(--qr, 55mm); height: var(--qr, 55mm); margin-top: 2.7mm; flex: none; }
   .hold-pills { display: flex; gap: 2.7mm; justify-content: center; margin-top: 3.3mm; flex: none; }
   .hold-pill { font-size: 4.2mm; font-weight: 700; letter-spacing: 0.08em; white-space: nowrap; color: #000; background: #fff; border: 0.65mm solid #000; border-radius: 999px; padding: 0.5mm 4mm; }
+  .hold-pills.is-tight { gap: 2mm; }
+  .hold-pills.is-tight .hold-pill { font-size: 3.6mm; letter-spacing: 0.03em; padding: 0.8mm 2.8mm; }
   .hold-pill.is-solid { background: #000; color: #fff; }
   .hold-id { margin-top: auto; margin-bottom: 3.3mm; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 3.7mm; color: #333; }
   .hold-back { padding: 0 4mm; }
@@ -2117,9 +2116,9 @@
   // A request that never returns is cut off by trackedFetch's timeout, and a busy Sheet
   // answers "busy" (script lock), so neither can stall this pump.
   var WRITE_STORE = "qrCheckinWriteQueue";
-  var DURABLE_ACTIONS = { checkin: 1, uncheckin: 1, markTask: 1, markPickedUp: 1, setLost: 1, markPrinted: 1, clearReprint: 1, trashCard: 1, setQuickPrint: 1, markFobPrinted: 1, setPhoto: 1, staffRegister: 1, undo: 1, helperFob: 1 };
+  var DURABLE_ACTIONS = { checkin: 1, uncheckin: 1, markTask: 1, markPickedUp: 1, setLost: 1, markPrinted: 1, clearReprint: 1, trashCard: 1, setQuickPrint: 1, markFobPrinted: 1, setPhoto: 1, staffRegister: 1, undo: 1 };
   // For these, a no from the Sheet is an answer to show, not something to send again.
-  var ASK_ONCE = { setPhoto: 1, staffRegister: 1, undo: 1, helperFob: 1 };
+  var ASK_ONCE = { setPhoto: 1, staffRegister: 1, undo: 1 };
   var durableQueue = [];
   var memQueue = [];
   var writeBusy = false;
@@ -2164,7 +2163,6 @@
     if (!next || !prev) return false;
     if (isCheckAction(next.action) && isCheckAction(prev.action)) return !!next.id && next.id === prev.id;
     if (next.action !== prev.action) return false;
-    if (next.action === "helperFob") return next.helper === prev.helper;
     if (next.action === "markTask") return next.id === prev.id && next.task === prev.task;
     if (next.action === "markPickedUp" || next.action === "setLost" || next.action === "setQuickPrint") return !!next.id && next.id === prev.id;
     return false;
@@ -2434,7 +2432,6 @@
       case "setQuickPrint": what = p.value ? "Added to the quick print list" : "Took off the quick print list"; break;
       case "markFobPrinted": what = "Marked " + (p.ids || []).length + " fob labels printed"; who = ""; break;
       case "setPhoto": what = "New photo"; break;
-      case "helperFob": what = p.value ? "Helper fob given" : "Helper fob unticked"; who = p.name || ""; break;
       case "addPerson": what = "New person"; who = ((p.firstName || "") + " " + (p.lastName || "")).trim(); break;
       case "staffRegister": what = "Registration form"; break;
       default: what = String(p.action || "Change");
@@ -2578,7 +2575,8 @@
   // The check-in list shows the shirt row to everyone, but only what applies has to be ticked:
   // no fob for off-site people, no shirt for people who didn't order one.
   // Walk-ins have no list at all: activating their card checks them in.
-  function checkinRowsFor(r) { return r.walkin || isWalkinCode(r.id) ? [] : CHECKIN_TASKS.filter(function (t) { return !t.onsiteOnly || isOnsite(r); }); }
+  // Helpers only get a fob.
+  function checkinRowsFor(r) { return r.helper ? CHECKIN_TASKS.filter(function (t) { return t.key === "fobgiven"; }) : r.walkin || isWalkinCode(r.id) ? [] : CHECKIN_TASKS.filter(function (t) { return !t.onsiteOnly || isOnsite(r); }); }
   function checkinTasksFor(r) { return checkinRowsFor(r).filter(function (t) { return t.key !== "shirt" || hasShirtOrder(r); }); }
   function checkinAllDone(r) { return checkinTasksFor(r).every(function (t) { return !!r[t.field]; }); }
   function isOnsite(r) {
@@ -2588,7 +2586,7 @@
     if (/site/i.test(tk)) return /^\s*on[\s-]?site/i.test(tk);
     return !!(r.room && String(r.room).trim());
   }
-  function lanyardTasksFor(r) { return LANYARD_TASKS.filter(function (t) { return !t.onsiteOnly || isOnsite(r); }); }
+  function lanyardTasksFor(r) { return LANYARD_TASKS.filter(function (t) { return !t.onsiteOnly || (isOnsite(r) && !r.helper); }); }   // helpers have no envelope sticker
   function lanyardReady(r) { return lanyardTasksFor(r).every(function (t) { return !!r[t.field]; }); }
   // Walk-ins sign up on the day with a blank card, so they aren't part of lanyard prep.
   function needsLanyardPrep(r) { return !!r && !r.walkin && !isWalkinCode(r.id); }
@@ -2718,7 +2716,8 @@
       ["Shirt colour", sheetFact(firstFact(r, "shirtColour", /shirt.*colou?r/i))],
       ["Shirt paid", paidFact(firstFact(r, "shirtPaid", /shirt.*paid/i))]
     ];
-    return '<div class="details-card person-facts"><div class="person-facts-head">Stay &amp; shirt</div>' +
+    if (r.helper) rows = rows.slice(0, 2);
+    return '<div class="details-card person-facts"><div class="person-facts-head">' + (r.helper ? 'Stay' : 'Stay &amp; shirt') + '</div>' +
       rows.map(function (kv) {
         var f = kv[1];
         var cls = "detail-value" + (f.empty ? " is-empty" : "") + (f.text === "Not paid" ? " is-unpaid" : "");
@@ -2973,6 +2972,10 @@
       needsReprint: !!r.needsReprint,
       fromServer: true
     };
+    if (r.helper) {   // no ward or stake: their role and room show there instead, and can be searched
+      mapped.helper = true; mapped.role = r.role || ""; mapped.masterKey = !!r.masterKey;
+      mapped.ward = mapped.role; mapped.stake = [String(r.block || "").trim(), r.room].filter(Boolean).join(" ");
+    }
     return overlayPending(mapped);
   }
 
@@ -3321,7 +3324,7 @@
         if (failed) return failed;
         var all = [];
         pages.forEach(function (pg) { if (pg) all = all.concat(pg); });
-        return { ok: true, registrants: all, walkinPrintedTo: first.walkinPrintedTo };
+        return { ok: true, registrants: all, helpers: first.helpers, helperRoles: first.helperRoles, walkinPrintedTo: first.walkinPrintedTo };
       });
     });
   }
@@ -3345,6 +3348,7 @@
       }
       // Rows without a QR ID are empty Sheet rows, not people (older Sheet scripts send them).
       state.registrants = data.registrants.filter(hasQrId).map(mapServerRegistrant);
+      takeHelpers(data);
       if (typeof data.rev === "number") liveRev = data.rev;
       mergeLocalWalkins();
       applySheetWalkinPrinted(data);
@@ -3382,7 +3386,7 @@
     try {
       localStorage.setItem(PEOPLE_CACHE_STORE, JSON.stringify({
         url: BACKEND_URL, savedAt: Date.now(),
-        data: { registrants: data.registrants, walkinPrintedTo: data.walkinPrintedTo, rev: data.rev }
+        data: { registrants: data.registrants, helpers: data.helpers, helperRoles: data.helperRoles, walkinPrintedTo: data.walkinPrintedTo, rev: data.rev }
       }));
     } catch (e) { /* phone storage full: just no offline copy */ }
   }
@@ -3391,6 +3395,7 @@
     try { c = JSON.parse(localStorage.getItem(PEOPLE_CACHE_STORE) || "null"); } catch (e) { c = null; }
     if (!c || c.url !== BACKEND_URL || !c.data || !c.data.registrants || !c.data.registrants.length) return false;
     state.registrants = c.data.registrants.filter(hasQrId).map(mapServerRegistrant);
+    takeHelpers(c.data);
     mergeLocalWalkins();
     applySheetWalkinPrinted(c.data);
     peopleCacheAt = c.savedAt;
@@ -3644,7 +3649,10 @@
   }
 
   function clone(obj) { return JSON.parse(JSON.stringify(obj)); }
-  function byId(arr, id) { for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) return arr[i]; } return null; }
+  function byId(arr, id) {
+    for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) return arr[i]; }
+    return arr === state.registrants && arr !== helperPeople ? byId(helperPeople, id) : null;   // helpers are kept in their own list
+  }
   function esc(s) {
     return String(s).replace(/[&<>"']/g, function (c) {
       return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
@@ -4081,7 +4089,7 @@
     if (!BACKEND_URL || t.length < 3) return false;
     if (t.indexOf("@") !== -1) return true;
     if (t.replace(/\D/g, "").length >= 6) return true;
-    return t.length >= 4 && !state.registrants.some(function (r) { return r.name.toLowerCase().indexOf(t.toLowerCase()) !== -1; });
+    return t.length >= 4 && !allPeople().some(function (r) { return r.name.toLowerCase().indexOf(t.toLowerCase()) !== -1; });
   }
   function runRemoteSearch(term) {
     var t = term.trim();
@@ -4806,7 +4814,7 @@
   // ---------- quick print list ----------
   // A running list shared by every phone (Quick Print column). People are added from their own page,
   // printed from Print > Quick print list, then move to its "Printed" part until someone removes them.
-  function quickWaiting() { return state.registrants.filter(function (r) { return r.quickPrint === "waiting"; }); }
+  function quickWaiting() { return allPeople().filter(function (r) { return r.quickPrint === "waiting"; }); }
   function setQuickPrint(id, on) {
     var r = byId(state.registrants, id);
     if (!r) return;
@@ -4843,12 +4851,12 @@
   function renderQuickPrint(el, caption) {
     caption.textContent = "People sent here from their own page. Prints on any printer, one side of the paper.";
     var waiting = quickWaiting();
-    var printed = state.registrants.filter(function (r) { return r.quickPrint === "printed"; });
+    var printed = allPeople().filter(function (r) { return r.quickPrint === "printed"; });
     // Anyone new on the list starts ticked; untick someone to leave them for later.
     waiting.forEach(function (r) { if (!view.quickSeen[r.id]) { view.quickSeen[r.id] = true; view.selected.add(r.id); } });
     Array.from(view.selected).forEach(function (id) { var r = byId(state.registrants, id); if (!r || r.quickPrint !== "waiting") view.selected.delete(id); });
     var text = function (r) {
-      return '<span class="print-row-text"><span class="print-row-name">' + esc(r.name) + '</span><span class="print-row-ward">' + esc(r.id) + ' &middot; ' + (isOnsite(r) ? 'On-site' : 'Off-site') + (r.photo ? '' : ' &middot; no photo') + '</span></span>';
+      return '<span class="print-row-text"><span class="print-row-name">' + esc(r.name) + '</span><span class="print-row-ward">' + esc(r.id) + ' &middot; ' + (roleOf(r) ? esc(roleOf(r)) + ' &middot; ' : '') + (isOnsite(r) ? 'On-site' : 'Off-site') + (hasMasterKey(r) ? ' &middot; Master key' : '') + (r.photo ? '' : ' &middot; no photo') + '</span></span>';
     };
     var btn = function (r, on, label) { return '<button class="btn btn-sm" data-action="quickPrint" data-on="' + on + '" data-id="' + esc(r.id) + '" type="button">' + label + '</button>'; };
     var n = view.selected.size;
@@ -5218,57 +5226,39 @@
     '</div>';
   }
 
-  // ---------- Other > Helpers ----------
-  // AV, medical, security and couples: a room and a fob, no lanyard. One row on the Helpers tab = one fob.
-  var helpers = null, helperErr = "", helperTimer = null, helperWrites = 0;
-  function onHelpersPage() { return view.screen === "tab" && view.activeTab === "other" && view.otherPage === "helpers"; }
-  function watchHelpers() {
-    if (helperTimer || !BACKEND_URL || !onHelpersPage()) return;
-    helperTimer = 1;
-    var writes = helperWrites, again = function () { helperTimer = setTimeout(function () { helperTimer = null; watchHelpers(); }, 8000); };
-    if (document.hidden) { again(); return; }
-    trackedFetch(apiUrl({ action: "helpers" })).then(function (d) {
-      if (!d || !d.ok) throw (d && d.error) || "no answer";
-      return { list: d.helpers || [], err: "" };
-    }).catch(function (e) { return { list: helpers, err: friendlyErr(e && e.message || e) }; }).then(function (r) {
-      again();
-      if (writes !== helperWrites) return;   // a tick was saved meanwhile, so this answer may be older
-      var same = JSON.stringify(r.list) === JSON.stringify(helpers) && r.err === helperErr;
-      helpers = r.list; helperErr = r.err;
-      if (!same && onHelpersPage()) renderKeepingScroll();
+  // ---------- Helpers ----------
+  // AV, medical, security and couples: a room, a fob and a lanyard, but not attendees. They come from the
+  // Helpers tab with IDs YSA-H001 onward and are kept apart from state.registrants, so counts, lists and
+  // stickers never include them. byId() looks in both, so their page, printing and scanning just work.
+  // helperRoles: attendees who are also helpers (their Tag, Key and room from that tab).
+  var helperPeople = [], helperRoles = {};
+  function takeHelpers(data) {
+    if (!data || !Array.isArray(data.helpers)) return;
+    var prev = {};
+    helperPeople.forEach(function (r) { prev[r.id] = r; });
+    helperPeople = data.helpers.filter(hasQrId).map(function (raw) {
+      var mapped = mapServerRegistrant(raw), old = prev[mapped.id];
+      if (old) { if (old.details && !mapped.details) mapped.details = old.details; keepLocalPhoto(old, mapped); }
+      return mapped;
     });
+    helperRoles = data.helperRoles || {};
   }
-  function helperGiven(h) {   // a tick still on its way to the Sheet counts
-    for (var i = durableQueue.length - 1; i >= 0; i--) { var p = durableQueue[i].payload; if (p.action === "helperFob" && p.helper === h.k) return !!p.value; }
-    return !!h.given;
-  }
-  function tapHelper(key) {
-    var h = (helpers || []).filter(function (x) { return x.k === key; })[0];
-    if (!h) return;
-    helperErr = "";
-    apiPost({ action: "helperFob", helper: key, name: h.name, value: !helperGiven(h) }).then(function (res) {
-      helperWrites++;
-      if (res && res.helpers) helpers = res.helpers;
-      if (res && res.ok === false) helperErr = friendlyErr(res.error);
-      if (onHelpersPage()) renderKeepingScroll();
-    }, function () { if (onHelpersPage()) renderKeepingScroll(); });
-    renderKeepingScroll();
-  }
+  function allPeople() { return state.registrants.concat(helperPeople); }
+  function roleOf(r) { return r.role || (helperRoles[r.id] || {}).role || ""; }
+  function hasMasterKey(r) { return !!(r.masterKey || (helperRoles[r.id] || {}).masterKey); }
   function helpersHtml() {
-    if (!BACKEND_URL) return '<div class="empty-note">Connect to the Sheet to see the helpers.</div>';
-    var err = helperErr ? '<div class="field-error">' + esc(helperErr.charAt(0).toUpperCase() + helperErr.slice(1)) + '</div>' : '';
-    if (!helpers) return err || '<div class="empty-note">Loading&hellip;</div>';
-    if (!helpers.length) return err + '<div class="empty-note">Nobody is on the Helpers tab of the Sheet.</div>';
+    var list = helperPeople.concat(state.registrants.filter(function (r) { return helperRoles[r.id]; }));
+    if (!list.length) return '<div class="empty-note">' + (BACKEND_URL ? 'Nobody is on the Helpers tab of the Sheet.' : 'Connect to the Sheet to see the helpers.') + '</div>';
     var tags = [], by = {};
-    helpers.forEach(function (h) { var t = h.tag || "Other"; if (!by[t]) { by[t] = []; tags.push(t); } by[t].push(h); });
-    return err + '<div class="list-total">' + helpers.filter(helperGiven).length + ' of ' + helpers.length + ' fobs given</div>' + tags.map(function (t) {
-      var n = by[t].filter(helperGiven).length, all = n === by[t].length;
+    list.forEach(function (r) { var t = roleOf(r) || "Other"; if (!by[t]) { by[t] = []; tags.push(t); } by[t].push(r); });
+    return '<div class="list-total">' + list.filter(function (r) { return r.fobGiven; }).length + ' of ' + list.length + ' fobs given. Tap a name to open them.</div>' + tags.map(function (t) {
+      var n = by[t].filter(function (r) { return r.fobGiven; }).length, all = n === by[t].length;
       return '<div class="slot-head' + (all ? ' is-complete' : '') + '"><span class="slot-time">' + esc(t) + '</span><span class="slot-count"><span class="slot-count-num">' + n + ' / ' + by[t].length + '</span><span class="slot-count-label">fobs given' + (all ? ' &#10003;' : '') + '</span></span></div>' +
-        '<div class="lanyard-list">' + by[t].map(function (h) {
-          var on = helperGiven(h), level = /^house$/i.test(h.level) ? h.level : h.level ? h.level + " level" : "";
-          return '<button class="lookup-item helper-row" data-action="tapHelper" data-key="' + esc(h.k) + '" type="button" role="checkbox" aria-checked="' + on + '"><span class="pickup-check' + (on ? ' is-checked' : '') + '" aria-hidden="true">&#10003;</span>' +
-            '<span class="lookup-text"><span class="lookup-name">' + esc(h.name) + (/master/i.test(h.key) ? ' <span class="helper-key">Master key</span>' : '') + '</span>' +
-            '<span class="lookup-meta"><b>' + esc([h.block, h.room].filter(Boolean).join(" ")) + '</b> &middot; ' + esc([h.college, level].filter(Boolean).join(", ")) + '</span></span></button>';
+        '<div class="lanyard-list">' + by[t].map(function (r) {
+          var room = (helperRoles[r.id] || {}).room || [String(r.block || "").trim(), r.room].filter(Boolean).join(" ");
+          return '<div class="pickup-row"><button class="pickup-check' + (r.fobGiven ? ' is-checked' : '') + '" data-action="helperFob" data-id="' + esc(r.id) + '" type="button" role="checkbox" aria-checked="' + !!r.fobGiven + '" aria-label="Fob given: ' + esc(r.name) + '">&#10003;</button>' +
+            '<button class="lookup-item has-avatar" data-action="scan" data-id="' + esc(r.id) + '" type="button">' + avatarHtml(r) + '<span class="lookup-text"><span class="lookup-name">' + esc(r.name) + '</span>' +
+            '<span class="lookup-meta"><b>' + esc(room) + '</b>' + (hasMasterKey(r) ? ' &middot; Master key' : '') + (r.quickPrint === "waiting" ? ' &middot; on the quick print list' : r.qrPrinted ? ' &middot; lanyard printed' : '') + '</span></span></button></div>';
         }).join("") + '</div>';
     }).join("");
   }
@@ -6198,7 +6188,6 @@
         if (rr) { rr.qrPrinted = true; if (!rr.qrPrintedAt) rr.qrPrintedAt = nowTime(); rr.needsReprint = false; if (rr.quickPrint === "waiting") rr.quickPrint = "printed"; }
       });
     }
-    if (p.action === "helperFob" && res && res.helpers) { helpers = res.helpers; helperWrites++; }
     setConnStatus("Connected — live off the Sheet", true);
     if (typeof view !== "undefined" && view && !viewBlocksRefreshRender()) renderKeepingScroll();
   }
@@ -6286,6 +6275,7 @@
       keepLocalPhoto(old, mapped);
       return mapped;
     });
+    takeHelpers(data);
     mergeLocalWalkins();
     applySheetWalkinPrinted(data);
     reconcileLegacyTicks();
@@ -6328,12 +6318,12 @@
       if (data && data.ok === false && isAccessError(data.error)) { handleAccessBlocked(data.error); return data; }
       if (!data || data.ok === false || !data.registrants) return data;
       if (typeof data.rev === "number") liveRev = data.rev;
-      var before = peopleSig(state.registrants);
+      var before = peopleSig(allPeople()) + JSON.stringify(helperRoles);
       applyPeopleSnapshot(data);
       savePeopleCache(data);
       syncPendingWalkins();
       if (peopleCacheAt) { peopleCacheAt = null; setConnStatus("Back online — live off the Sheet", true); }
-      if (peopleSig(state.registrants) !== before && !viewBlocksRefreshRender()) renderKeepingScroll();
+      if (peopleSig(allPeople()) + JSON.stringify(helperRoles) !== before && !viewBlocksRefreshRender()) renderKeepingScroll();
       return data;
     }, function (err) {
       refreshPromise = null;
@@ -6940,7 +6930,7 @@
       front.className = "fold-panel fold-front";
       if (st.showEvent) { var ev = document.createElement("div"); ev.className = "print-card-event"; ev.textContent = "Brisbane YSA Convention 2026"; front.appendChild(ev); }
       var nm = document.createElement("div"); nm.className = "print-card-name"; nm.textContent = r.name; front.appendChild(nm);
-      if (st.showTeam && r.team) { var tm = document.createElement("div"); tm.className = "print-card-team"; tm.textContent = r.team; front.appendChild(tm); }
+      if (st.showTeam && (roleOf(r) || r.team)) { var tm = document.createElement("div"); tm.className = "print-card-team"; tm.textContent = roleOf(r) || r.team; front.appendChild(tm); }
       front.appendChild(makeQrCanvas(r.id, 400));
       if (st.showDietary && r.dietary) { var dt = document.createElement("div"); dt.className = "print-card-dietary"; dt.innerHTML = "&#127869; DIETARY"; front.appendChild(dt); }
       if (st.showAllergy && r.allergy) { var al = document.createElement("div"); al.className = "print-card-dietary print-card-allergy"; al.innerHTML = "&#9888; ALLERGY"; front.appendChild(al); }
@@ -7284,8 +7274,8 @@
     }
     var nameEl = document.createElement("div"); nameEl.className = "print-card-name"; nameEl.textContent = r.name;
     card.appendChild(nameEl);
-    if (st.showTeam && r.team) {
-      var teamEl = document.createElement("div"); teamEl.className = "print-card-team"; teamEl.textContent = r.team;
+    if (st.showTeam && (roleOf(r) || r.team)) {
+      var teamEl = document.createElement("div"); teamEl.className = "print-card-team"; teamEl.textContent = roleOf(r) || r.team;
       card.appendChild(teamEl);
     }
     card.appendChild(makeQrCanvas(r.id, 400));
@@ -7344,6 +7334,7 @@
     return e;
   }
   function holderTeam(r) {
+    if (roleOf(r)) return roleOf(r).toUpperCase();   // helpers: what they do, instead of a team
     var t = String(r.team || "").trim().replace(/^team\s+/i, "");
     return t ? "TEAM " + t.toUpperCase() : "";
   }
@@ -7402,11 +7393,11 @@
     box.appendChild(nm);
     card.appendChild(box);
     card.appendChild(makeQrCanvas(r.id, 400));
-    var pills = holdEl("div", "hold-pills");
+    var pills = holdEl("div", "hold-pills" + (hasMasterKey(r) ? " is-tight" : ""));
     var team = holderTeam(r);
     if (team) pills.appendChild(holdEl("span", "hold-pill", team));
     var on = isOnsite(r);
-    pills.appendChild(holdEl("span", "hold-pill" + (on ? " is-solid" : ""), on ? "ON-SITE" : "OFF-SITE"));
+    pills.appendChild(holdEl("span", "hold-pill" + (on ? " is-solid" : ""), on ? (hasMasterKey(r) ? "ON-SITE MASTER KEY" : "ON-SITE") : "OFF-SITE"));
     card.appendChild(pills);
     if (st.showId) card.appendChild(holdEl("div", "hold-id", r.id));
     return card;
@@ -7473,7 +7464,7 @@
     var text = bits.join(". ");
     var diet = holdEl("div", "hold-box hold-diet" + (text ? " is-alert" : ""));
     diet.appendChild(holdEl("div", "hold-h", "ALLERGIES & DIET"));
-    diet.appendChild(holdEl("div", "hold-dt" + (text.length > 60 ? " is-long" : ""), text || "No allergies or dietary needs"));
+    diet.appendChild(holdEl("div", "hold-dt" + (text.length > 60 ? " is-long" : ""), text || (r.helper ? "Not asked" : "No allergies or dietary needs")));
     card.appendChild(diet);
     return card;
   }
@@ -7842,7 +7833,7 @@
   var MM_PX = 96 / 25.4;
   function isWide() { try { return window.matchMedia("(min-width: 980px)").matches; } catch (e) { return false; } }
   function previewPeople(perPage) {
-    var chosen = state.registrants.filter(function (r) { return view.selected.has(r.id); });
+    var chosen = allPeople().filter(function (r) { return view.selected.has(r.id); });
     if (chosen.length) return { ids: chosen.map(function (r) { return r.id; }), sample: false, total: chosen.length };
     // Nothing ticked yet: show real people so names, teams and dietary badges look realistic.
     var sample = state.registrants.filter(function (r) { return !r.walkin; }).slice(0, perPage);
@@ -8428,7 +8419,7 @@
             '<button class="lookup-item has-avatar" data-action="otherPage" data-page="helpers" type="button">' +
               otherIcon("helpers") + '<span class="lookup-text">' +
               '<span class="lookup-name">Helpers</span>' +
-              '<span class="lookup-meta">AV, medical, security and couples: fobs</span>' +
+              '<span class="lookup-meta">AV, medical, security and couples</span>' +
             '</span></button>' +
             '<button class="lookup-item has-avatar" data-action="otherPage" data-page="lists" type="button">' +
               otherIcon("lists") + '<span class="lookup-text">' +
@@ -8452,7 +8443,6 @@
         body = changeLogHtml();
       } else if (view.otherPage === "helpers") {
         body = helpersHtml();
-        watchHelpers();
       } else if (view.otherPage === "lists") {
         body = listPrinterHtml();
       } else if (view.otherPage === "notready") {
@@ -8709,7 +8699,7 @@
     if (view.screen === "tab" && view.activeTab === "people") {
       caption.textContent = "Every registrant, searchable by name, ward, or stake — live off the shared Sheet.";
       var pterm = view.peopleSearch.trim().toLowerCase();
-      var presults = state.registrants.filter(function (r) {
+      var presults = (pterm ? allPeople() : state.registrants).filter(function (r) {   // helpers only show up in a search
         if (!pterm) return true;
         if ((r.name + " " + (r.preferred || "")).toLowerCase().indexOf(pterm) !== -1 ||   // a preferred name still finds them
           String(r.id).toLowerCase().indexOf(pterm) !== -1 ||
@@ -8723,7 +8713,7 @@
       var nFilters = activeFilterCount(pf);
       if (nFilters) presults = presults.filter(function (r) { return matchesPeopleFilters(r, pf); });
       var personRow = function (r, note) {
-        var lostBadge = (r.walkin ? ' <span class="pill pill-walkin pill-sm">Walk-in</span>' : '') +
+        var lostBadge = (roleOf(r) ? ' <span class="pill pill-walkin pill-sm">' + esc(roleOf(r)) + '</span>' : '') + (r.walkin ? ' <span class="pill pill-walkin pill-sm">Walk-in</span>' : '') +
           (r.lost ? ' <span class="pill pill-critical pill-sm">&#128680; Lost</span>' : '') +
           (r.allergy ? ' <span class="pill pill-critical pill-sm" title="Allergy: ' + esc(r.allergy) + '">&#9888; Allergy</span>' : '') +
           (r.checkedIn ? ' <span class="pill pill-success pill-sm">In</span>' : '');
@@ -9134,6 +9124,8 @@
 
       var flags = "";
       var flagPills = [];
+      if (roleOf(r)) flagPills.push('<span class="pill pill-walkin">' + esc(roleOf(r)) + '</span>');
+      if (hasMasterKey(r)) flagPills.push('<span class="pill pill-neutral">Master key</span>');
       if (r.walkin) flagPills.push('<span class="pill pill-walkin">Walk-in</span>');
       if (r.allergy) flagPills.push('<span class="pill pill-critical pill-strong">&#9888; Allergy: ' + esc(r.allergy) + '</span>');
       if (r.medical) flagPills.push('<button class="pill pill-critical pill-btn" data-action="personTab" data-tab="details" type="button">&#9877; Medical notes &middot; see Details</button>');
@@ -9791,7 +9783,7 @@
       else if (action === "presetDelete") { view.confirm = { kind: "deletePreset", scope: pscopeOf(t) }; render(); }
       else if (action === "otherPage") setOtherPage(t.getAttribute("data-page"));
       else if (action === "listSort") { listPrefs.sort = t.getAttribute("data-sort"); saveListPrefs(); renderKeepingScroll(); }
-      else if (action === "tapHelper") tapHelper(t.getAttribute("data-key"));
+      else if (action === "helperFob") { var hp = byId(state.registrants, t.getAttribute("data-id")); if (hp) { answerTask({ kind: "task", id: hp.id, task: "fobgiven", next: !hp.fobGiven }); } }
       else if (action === "listRetry") { openListPrinter(); renderKeepingScroll(); }
       else if (action === "printLists") printLists();
       else if (action === "logMore") { loadLog("more"); renderKeepingScroll(); }
