@@ -103,7 +103,7 @@ function logLine_(out, cells) {
 }
 
 // Things worth a line in the Change log that don't change anyone's row.
-var LOG_ONLY = { setStaffAccess: 1, registerStaff: 1, reportProblem: 1, setProblemStatus: 1, walkinClear: 1, helperFob: 1 };
+var LOG_ONLY = { setStaffAccess: 1, registerStaff: 1, reportProblem: 1, setProblemStatus: 1, walkinClear: 1 };
 function logOnly_(body, out) {
   var a = body.action, name = '', detail = '';
   if (a === 'registerStaff' && !out.isNew) return;   // phones say hello every time they open
@@ -111,7 +111,6 @@ function logOnly_(body, out) {
     var who = (out.staff || []).filter(function (s) { return String(s.id || s.deviceId) === String(body.target); })[0];
     name = who ? String(who.name || '') : '';
     detail = [body.status, body.role].filter(function (x) { return x; }).join(', ');
-  } else if (a === 'helperFob') { name = String(out.who || ''); detail = isTrue_(body.value) ? 'Fob given' : 'Fob given untick';
   } else if (a === 'reportProblem') detail = String(body.text || '').replace(/\s+/g, ' ').trim().slice(0, 200);
   else if (a === 'setProblemStatus') detail = String(body.status || '');
   else if (a === 'registerStaff') name = String(body.name || '');

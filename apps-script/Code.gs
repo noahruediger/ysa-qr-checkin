@@ -132,7 +132,7 @@ function followUps_(row, map) {
   var flagged = flagCell === true || /^(true|yes)$/i.test(String(flagCell).trim());
   var note = map['Flag Note'] ? String(row[map['Flag Note'] - 1] || '').trim() : '';
   if (flagged) issues.push({ type: followUpType_(note), note: note || 'Flagged on the Sheet (no note).', manual: true });
-  if (!isHiddenRow_(row, map)) {
+  if (!isHiddenRow_(row, map) && !isHelperRow_(row, map)) {
     var ticket = map['Ticket'] ? String(row[map['Ticket'] - 1] || '').trim().toLowerCase() : '';
     var k = roomKey_(row, map);
     if (ticket === 'on-site' && !k) issues.push({ type: 'Room', note: 'On-site ticket but no room yet.' });
@@ -166,6 +166,7 @@ function visibleRows_(reg) {
 // without a Ticket answer falls back to the form's On-site / Off-site question.
 var ONSITE_RE = /^\s*on[\s-]?site/i;
 function isOnsiteRow_(row, map) {
+  if (isHelperRow_(row, map)) return true;   // Helpers.gs
   var ticket = map['Ticket'] ? String(row[map['Ticket'] - 1] || '').trim() : '';
   if (ticket && /site/i.test(ticket)) return ONSITE_RE.test(ticket);
   var stay = map['On-site / Off-site'] ? String(row[map['On-site / Off-site'] - 1] || '').trim() : '';
@@ -195,6 +196,9 @@ function rowToRegistrant_(row, map) {
   var fu = followUps_(row, map);
   return {
     id: String(row[col_(map, 'QR ID') - 1]).trim(),
+    helper: isHelperRow_(row, map) || undefined,   // Helpers.gs
+    role: isHelperRow_(row, map) ? opt('Tag') : undefined,
+    masterKey: isHelperRow_(row, map) ? hasMasterKey_(row, map) : undefined,
     // Their actual name. The preferred one is only sent when it's different, so searching it still finds them.
     name: actualName_(g('First Name') || g('Preferred Name'), g('Last Name')),
     preferred: actualName_(g('Preferred Name'), '').toLowerCase() === actualName_(g('First Name'), '').toLowerCase() ? null : (opt('Preferred Name')),
@@ -360,6 +364,7 @@ function formatSheetDate_(date, tz) {
 // two phones can split the ticks and the person still ends up checked in.
 // Pack: everyone. Fob: on-site people only (they have a room). Shirt: only people who ordered one.
 function checkinHeaders_(row, map) {
+  if (isHelperRow_(row, map)) return ['Fob Received'];   // Helpers.gs: no pack or shirt
   var out = ['Pack Given'];
   if (isOnsiteRow_(row, map)) out.push('Fob Received');
   if (hasShirtOrder_(row, map)) out.push('Shirt Given');
@@ -464,6 +469,7 @@ function isAdminDevice_(deviceId) {
 }
 
 function doGet(e) {
+  routeSheet_('');   // Helpers.gs
   try {
     var action = (e.parameter.action || 'list');
     // Public registration lookup. The key here is the per-person HMAC, not ACCESS_CODE.
@@ -475,6 +481,7 @@ function doGet(e) {
     if (action === 'staffStatus') return jsonOut_(staffStatus_(e.parameter));
     var blocked = accessError_(e.parameter.deviceId);
     if (blocked) return jsonOut_({ ok: false, error: blocked });
+    routeSheet_(e.parameter.id);   // Helpers.gs
     if (action === 'list') {
       var reg = readRegistrants_();
       var shown = visibleRows_(reg);   // cancelled/refunded and no-ticket people stay out of the app
@@ -485,13 +492,14 @@ function doGet(e) {
         var limit = Math.max(1, Math.min(1000, parseInt(e.parameter.limit, 10) || 100));
         var pageRows = shown.slice(offset, offset + limit);
         var page = { ok: true, total: shown.length, offset: offset, registrants: pageRows.map(function (row) { return rowToRegistrant_(row, reg.map); }) };
-        if (offset === 0) { page.walkinPrintedTo = getWalkinPrintedTo_(); page.rev = getRevNumber_(); }
+        if (offset === 0) { page.walkinPrintedTo = getWalkinPrintedTo_(); page.rev = getRevNumber_(); var hp = helperPeople_(); page.helpers = hp.helpers; page.helperRoles = hp.helperRoles; }
         return jsonOut_(page);
       }
       var rev = getRevNumber_();   // read before the rows, so a change made meanwhile still shows as new
       var registrants = shown.map(function (row) { return rowToRegistrant_(row, reg.map); });
-      syncLostFromRegistrants_(registrants);   // Live.gs
-      return jsonOut_({ ok: true, rev: rev, registrants: registrants, walkinPrintedTo: getWalkinPrintedTo_() });
+      var help = helperPeople_();   // Helpers.gs
+      syncLostFromRegistrants_(registrants.concat(help.helpers));   // Live.gs
+      return jsonOut_({ ok: true, rev: rev, registrants: registrants, helpers: help.helpers, helperRoles: help.helperRoles, walkinPrintedTo: getWalkinPrintedTo_() });
     }
     if (action === 'rev') return jsonOut_(revInfo_(e.parameter));   // Live.gs
     if (action === 'search') return jsonOut_(searchPeople_(e.parameter.q));
@@ -507,7 +515,6 @@ function doGet(e) {
     if (action === 'regLink') return jsonOut_(regLink_(e.parameter));           // Register.gs
     if (action === 'regWatch') return jsonOut_(regWatch_(e.parameter));         // Register.gs
     if (action === 'log') return jsonOut_(logPage_(e.parameter));   // Log.gs
-    if (action === 'helpers') return jsonOut_(listHelpers_());      // Helpers.gs
     if (action === 'printList') return jsonOut_(printList_());      // Lists.gs
     if (action === 'walkinLink') return jsonOut_(walkinLink_(e.parameter));     // WalkinSelf.gs
     if (action === 'walkinWaiting') return jsonOut_(walkinWaiting_());         // WalkinSelf.gs
@@ -520,6 +527,7 @@ function doGet(e) {
 }
 
 function doPost(e) {
+  routeSheet_('');   // Helpers.gs
   // Parse and reject bad requests before taking the script lock, so a wrong
   // code or an unapproved phone doesn't block the check-in desk.
   var body = {};
@@ -537,6 +545,7 @@ function doPost(e) {
       var blockedP = accessError_(body.deviceId);
       if (blockedP) return jsonOut_({ ok: false, error: blockedP });
     }
+    routeSheet_(body.id);   // Helpers.gs
     var res = handlePost_(body);
     if (res && res.ok && LOG_ONLY[body.action]) logOnly_(body, res);   // Log.gs
     return jsonOut_(res);
@@ -797,6 +806,23 @@ function postOneRow_(body) {
 // Printing and the two resets touch many rows. Read only the columns they change,
 // and keep that read inside the lock so two phones can't overwrite each other.
 function postBulk_(body) {
+  // Helpers.gs: helpers' cards are on their own tab, so a mixed batch is two writes.
+  var ids = body.action === 'markPrinted' ? (body.ids || (body.id ? [body.id] : [])) : [];
+  var theirs = ids.filter(isHelperId_), others = ids.filter(function (id) { return !isHelperId_(id); });
+  var write = function (list) {
+    var part = {};
+    Object.keys(body).forEach(function (k) { part[k] = body[k]; });
+    if (list) { part.ids = list; routeSheet_(list[0]); }
+    return writeBulk_(part);
+  };
+  if (!theirs.length) return commitWrite_(body, write(null));
+  var out = write(theirs), undo = out._undo || [];
+  if (out.ok && others.length) { out = write(others); undo = undo.concat(out._undo || []); }
+  routeSheet_('');
+  if (out.ok) { out.printed = ids; out._undo = undo; }
+  return commitWrite_(body, out);
+}
+function writeBulk_(body) {
   var run = function () {
     ensureColumns_();
     var sh = getSheet_(SHEET_REGISTRANTS);
@@ -933,8 +959,7 @@ function postBulk_(body) {
 
     return { ok: false, error: 'Unknown action: ' + action };
   };
-  var out = withSheetLock_(function () { return undoWatchBulk_(body.action, run); });   // Undo.gs
-  return commitWrite_(body, out);
+  return withSheetLock_(function () { return undoWatchBulk_(body.action, run); });   // Undo.gs
 }
 
 function handlePost_(body) {
@@ -945,7 +970,6 @@ function handlePost_(body) {
   if (action === 'setProblemStatus') return withSheetLock_(function () { return setProblemStatus_(body); });  // Problems.gs
   if (action === 'registerStaff') return withSheetLock_(function () { return registerStaff_(body); });        // Staff.gs
   if (action === 'setStaffAccess') return withSheetLock_(function () { return setStaffAccess_(body); });      // Staff.gs (Super Admin only)
-  if (action === 'helperFob') return withSheetLock_(function () { return helperFob_(body); });   // Helpers.gs
   if (action === 'setPhoto') return setPhoto_(body);             // Signup.gs
   if (action === 'staffRegister') return staffRegister_(body);   // Register.gs
   if (action === 'addPerson') {
@@ -989,7 +1013,7 @@ var HIDE_COLUMNS = [/id photo/i, /passport/i, /licen[cs]e/i, /^please attach a c
 // Checked at most every 10 minutes (CacheService), so a normal "list" request never writes.
 function ensureColumns_() {
   var cache = CacheService.getScriptCache();
-  var key = 'colsOk' + EXTRA_COLUMNS.length;
+  var key = 'colsOk' + (SHEET_REGISTRANTS === SHEET_HELPERS ? 'Helpers' : '') + EXTRA_COLUMNS.length;
   if (cache.get(key)) return;
   var sh = getSheet_(SHEET_REGISTRANTS);
   addMissingColumns_(sh, EXTRA_COLUMNS);

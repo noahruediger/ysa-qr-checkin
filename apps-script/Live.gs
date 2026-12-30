@@ -165,11 +165,11 @@ function revInfo_(params) {
   return info;
 }
 
-// Simple trigger: a hand edit on the Registrants tab also counts as a change, so phones pick it up.
+// Simple trigger: a hand edit on the Registrants or Helpers tab also counts as a change, so phones pick it up.
 function onEdit(e) {
   try {
     var sh = e && e.range ? e.range.getSheet() : null;
-    if (!sh || sh.getName() !== SHEET_REGISTRANTS) return;
+    if (!sh || [SHEET_REGISTRANTS, SHEET_HELPERS].indexOf(sh.getName()) === -1) return;
     bumpRev_(null, null);
   } catch (err) { /* simple triggers must never throw at the user */ }
 }

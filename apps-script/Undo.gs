@@ -181,7 +181,17 @@ function undoAction_(body) {
   else {
     try { list = t.data ? unpackUndo_(t.data) : t.old ? loadUndo_(t.old) : t.a === 'markPrinted' ? oldPrintChanges_(sh, map, t.stamps, t.n) : []; } catch (err) { list = []; }
     if (!list.length) return { ok: false, error: 'There’s nothing saved to undo that one.' };
-    out = putBack_(sh, map, list, body);
+    // Helpers.gs: helpers are on their own tab, so a mixed batch is put back in two goes.
+    var theirs = list.filter(function (c) { return isHelperId_(c.id); }), others = list.filter(function (c) { return !isHelperId_(c.id); });
+    if (others.length) out = putBack_(sh, map, others, body);
+    if (theirs.length) {
+      routeSheet_(theirs[0].id); ensureColumns_();
+      var hs = getSheet_(SHEET_REGISTRANTS), b = putBack_(hs, headerMap_(hs), theirs, body);
+      routeSheet_('');
+      if (!out || !out.ok) { if (out && b.ok) b.skipped += others.length; out = b; }
+      else if (b.ok) { out.done += b.done; out.skipped += b.skipped; out._undo = out._undo.concat(b._undo); delete out.registrant; }
+      else out.skipped += theirs.length;
+    }
   }
   if (!out.ok) return out;
   if (t.s) out.of = t.s;
