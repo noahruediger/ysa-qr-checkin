@@ -697,6 +697,10 @@
   .avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .lookup-item.has-avatar { flex-direction: row; align-items: center; gap: 10px; }
   .lookup-icon { flex: none; width: 38px; height: 38px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; background: var(--accent-tint); color: var(--accent-ink); }
+  .scan-job { padding: 18px 16px; }
+  .scan-job .lookup-name { font-size: 16px; font-weight: 600; }
+  .scan-job .lookup-meta { font-size: 12.5px; }
+  .lanyard-confirm-room { font-size: 18px; font-weight: 600; margin: 4px 0; }
   .lookup-icon svg { width: 21px; height: 21px; }
   .lookup-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
   .lost-row-info.has-avatar { flex-direction: row; align-items: center; gap: 10px; }
@@ -3537,7 +3541,8 @@
       printBatchCount: 200,   // duplex layout: how many selected people go in one PDF
       walkin: null,            // draft while the walk-in sign-up screen is open
       cameraMode: null,        // null = lanyard scanning | "setup" = scanning a setup QR (Apps Script URL) | "lanyard" = marking QR codes put in lanyards
-      lanyardScanId: null,     // Other > Lanyard QR codes: the person just scanned
+      scanJob: null,           // Other > Quick scanner: null = choose | "qr" = lanyards | "fob" = envelopes (SCAN_JOBS)
+      lanyardScanId: null,     // Other > Quick scanner: the person just scanned
       lanyardLastDone: null,   // name of the last person marked, shown above the camera
       problemModal: null,      // draft while the "Submit problem" pop-up is open
       photoView: null,         // registrant id whose photo is open full size
@@ -3739,7 +3744,7 @@
   }
 
   function cameraPrompt() {
-    if (view.cameraMode === "lanyard") return "Scan the QR code on the lanyard card";
+    if (view.cameraMode === "lanyard") return scanJob().hint;
     return view.cameraMode === "setup" ? "Point the camera at the setup QR code" : "Point the camera at a lanyard's QR code";
   }
 
@@ -3797,7 +3802,7 @@
     return "success";
   }
   function foundScan(r) {
-    if (view.cameraMode === "lanyard") { scanFeedback(r.qrInserted ? "already" : "success"); openLanyardConfirm(r.id); return; }
+    if (view.cameraMode === "lanyard") { scanFeedback(scanJob().done(r) || !scanJob().needs(r) ? "already" : "success"); openLanyardConfirm(r.id); return; }
     scanFeedback(scanKindFor(r)); stopCamera(); scan(r.id, true);
   }
   function considerScan(text, fromCamera) {
@@ -3895,7 +3900,64 @@
     render();
   }
 
-  // ---------- Other > Lanyard QR codes: scan a card, confirm it's in the lanyard ----------
+  // ---------- Other > Quick scanner: scan, check the name, one tap to mark, next ----------
+  var SCAN_JOBS = {
+    qr: {
+      task: "qr", icon: "lanyard", name: "Lanyards", sub: "Printed cards going into lanyard holders", title: "Scan lanyards", count: "In lanyard holders",
+      hint: "Scan the QR code on the lanyard card", intro: "Scan each printed card as it goes into a lanyard holder. You’ll see the full name, then tap one button to mark it.",
+      manual: "Or type the ID printed on the lanyard", yes: "Yes, it’s in the holder", already: "Already in the holder", undo: "Undo — it’s not in the holder", last: "is in the holder",
+      needs: function (r) { return needsLanyardPrep(r); }, done: function (r) { return !!r.qrInserted; }, at: "qrInsertedAt", by: "qrInsertedBy"
+    },
+    fob: {
+      task: "foblabel", icon: "envelope", name: "Envelopes / key cards", sub: "Sticker on and labelled", title: "Scan envelopes / key cards", count: "Envelopes labelled",
+      hint: "Scan the QR code on the envelope sticker", intro: "Scan the sticker on each envelope or key card once it’s stuck on. Check the name and room, then tap one button to mark it as labelled.",
+      manual: "Or type their ID", yes: "Yes, the sticker is on", already: "Already labelled", undo: "Undo — it’s not labelled", last: "is labelled",
+      needs: function (r) { return isOnsite(r) && needsLanyardPrep(r) && hasRoom(r); }, done: function (r) { return !!r.fobLabelled; }, at: "fobLabelledAt", by: "fobLabelledBy"
+    }
+  };
+  function scanJob() { return SCAN_JOBS[view.scanJob] || SCAN_JOBS.qr; }
+  function scanJobCounts(j) {
+    var people = state.registrants.filter(j.needs);
+    return { done: people.filter(j.done).length, total: people.length };
+  }
+  function scanJobProgress(j) {
+    var c = scanJobCounts(j), pct = c.total ? Math.round(c.done / c.total * 100) : 0;
+    return '<div class="card" style="padding:12px 14px">' +
+        '<div class="task-head" style="margin:0 0 8px"><span>' + j.count + '</span><span class="mono">' + c.done + ' / ' + c.total + '</span></div>' +
+        '<div class="capacity-row"><div class="capacity-track"><div class="capacity-fill" style="width:' + pct + '%"></div></div><span class="capacity-label mono">' + pct + '%</span></div>' +
+      '</div>';
+  }
+  function quickScannerHtml() {
+    if (!view.scanJob) {
+      return '<p class="screen-sub" style="margin:0">What are you scanning?</p>' +
+        '<div class="lanyard-list">' + ["qr", "fob"].map(function (k) {
+          var j = SCAN_JOBS[k], c = scanJobCounts(j);
+          return '<button class="lookup-item has-avatar scan-job" data-action="scanJob" data-job="' + k + '" type="button">' + otherIcon(j.icon) +
+            '<span class="lookup-text"><span class="lookup-name">' + j.name + '</span><span class="lookup-meta">' + j.sub + '</span><span class="lookup-meta mono">' + c.done + ' of ' + c.total + ' done</span></span></button>';
+        }).join("") + '</div>';
+    }
+    var j = scanJob(), r = view.lanyardScanId ? byId(state.registrants, view.lanyardScanId) : null, out = scanJobProgress(j);
+    if (!r) return out + '<p class="screen-sub" style="margin:4px 0 0">' + j.intro + '</p>' +
+      '<button class="btn btn-primary btn-block lanyard-big-btn" data-action="lanyardScan" type="button">Start scanning</button>';
+    var fob = j === SCAN_JOBS.fob, done = j.done(r);
+    var none = !fob ? "" : !needsLanyardPrep(r) ? "Walk-in: no envelope needed" : !isOnsite(r) ? "Off-site: no envelope needed" : "";
+    var where = [r.college, String(r.block || "").trim(), hasRoom(r) ? "Room " + r.room : ""].filter(Boolean).map(esc).join(" &middot; ");
+    return out + '<div class="card lanyard-confirm' + (done ? ' is-done' : '') + '">' +
+        '<div class="lanyard-confirm-name">' + esc(holderName(r)) + '</div>' +
+        (fob && !none ? '<div class="lanyard-confirm-room">' + (hasRoom(r) ? where : 'No room yet') + '</div>' : '') +
+        '<div class="lanyard-confirm-meta mono">' + esc(r.id) + (r.team ? ' &middot; Team ' + esc(String(r.team).replace(/^\s*team\s+/i, "")) : '') + ' &middot; ' + (isOnsite(r) ? "On-site" : "Off-site") + '</div>' +
+        (fob || needsLanyardPrep(r) ? '' : '<div class="lanyard-confirm-meta">Walk-in &middot; no lanyard prep needed</div>') +
+        (none ? '<div class="lanyard-confirm-status">' + none + '</div>' : '') +
+        (done
+          ? '<div class="lanyard-confirm-status">&#10003; ' + j.already + (r[j.at] ? ' ' + esc(r[j.at]) : '') + (r[j.by] ? ' by ' + esc(r[j.by]) : '') + '</div>'
+          : '') +
+        (done || none
+          ? '<button class="btn btn-primary btn-block lanyard-big-btn" data-action="lanyardScan" type="button">Scan next</button>' +
+            (done ? '<button class="btn btn-block" data-action="lanyardUndo" data-id="' + esc(r.id) + '" type="button" style="margin-top:8px">' + j.undo + '</button>' : '')
+          : '<button class="btn btn-primary btn-block lanyard-big-btn" data-action="lanyardYes" data-id="' + esc(r.id) + '" type="button">&#10003; ' + j.yes + '</button>' +
+            '<button class="btn btn-block" data-action="lanyardScan" type="button" style="margin-top:8px">Wrong one — scan again</button>') +
+      '</div>';
+  }
   function openLanyardConfirm(id) {
     stopCamera();
     view.cameraMode = null;
@@ -3908,19 +3970,15 @@
   function lanyardYes(id) {
     var r = byId(state.registrants, id);
     if (!r) return;
-    if (!r.qrInserted) answerTask({ kind: "task", id: id, task: "qr", next: true });
+    var j = scanJob();
+    if (!j.done(r)) answerTask({ kind: "task", id: id, task: j.task, next: true });
     view.lanyardLastDone = holderName(r);
     openCamera("lanyard");
   }
   function lanyardUndo(id) {
     var r = byId(state.registrants, id);
-    if (!r || !r.qrInserted) return;
-    answerTask({ kind: "task", id: id, task: "qr", next: false });
-  }
-  function lanyardQrCounts() {
-    var people = state.registrants.filter(needsLanyardPrep);
-    var done = people.filter(function (r) { return r.qrInserted; }).length;
-    return { done: done, total: people.length };
+    if (!r || !scanJob().done(r)) return;
+    answerTask({ kind: "task", id: id, task: scanJob().task, next: false });
   }
 
   function backFromScanned() { stopRegPoll(); view.regHere = null; view.photoNote = null; view.regDoneId = null; view.regWatchId = null; view.screen = "tab"; render(); }
@@ -6052,7 +6110,9 @@
   var OTHER_ICONS = {
     signup: '<circle cx="10" cy="8" r="3.4"/><path d="M3.5 20c0-3.6 2.9-6.5 6.5-6.5 1.3 0 2.5.4 3.5 1"/><path d="M18 14v6M15 17h6"/>',
     notready: '<path d="M8 3l4 6 4-6"/><rect x="6" y="9" width="12" height="12" rx="1.6"/><path d="M10 13l4 4M14 13l-4 4"/>',
-    lanyardqr: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2h-2zM20 14v2M18 18h2v2M14 20h1"/>',
+    lanyard: '<path d="M8 3l4 6 4-6"/><rect x="6" y="9" width="12" height="12" rx="1.6"/><path d="M9.5 15.2l1.8 1.8 3.2-3.6"/>',
+    envelope: '<rect x="3" y="6" width="18" height="13" rx="1.6"/><path d="M3.5 7.5l8.5 6 8.5-6"/>',
+    lanyardqr: '<path d="M4 8.5V6a2 2 0 0 1 2-2h2.5M15.5 4H18a2 2 0 0 1 2 2v2.5M20 15.5V18a2 2 0 0 1-2 2h-2.5M8.5 20H6a2 2 0 0 1-2-2v-2.5M7 12h10"/>',
     followups: '<path d="M6 21V4"/><path d="M6 4.5h11.5l-2.5 4 2.5 4H6"/>',
     airport: '<path d="M12 3c-.9 0-1.5 1-1.5 2.3V9L3 13.5V15l7.5-2v4.5L8.5 19v1.3L12 19.5l3.5.8V19l-2-1.5V13l7.5 2v-1.5L13.5 9V5.3C13.5 4 12.9 3 12 3z"/>',
     dietary: '<path d="M6 3v5a2.5 2.5 0 0 0 5 0V3M8.5 3v18"/><path d="M17.5 21v-7.5M17.5 13.5H15V8c0-2.8 1-5 2.5-5z"/>',
@@ -6060,9 +6120,12 @@
     walkins: '<circle cx="13" cy="4.5" r="1.8"/><path d="M9 21l2.5-6-2-2.5L11 8l3 1 1.5 2.5L18 12.5"/><path d="M11 8L7.5 10 7 13M11.5 15l3 2 1 4"/>'
   };
   function otherIcon(k) { return '<span class="lookup-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + OTHER_ICONS[k] + '</svg></span>'; }
-  function setOtherPage(page) { view.otherPage = page; view.pickupSearch = ""; view.followSearch = ""; pickupTyping = false; followTyping = false; render(); }
+  function setOtherPage(page) { view.otherPage = page; view.scanJob = null; view.pickupSearch = ""; view.followSearch = ""; pickupTyping = false; followTyping = false; render(); }
 
-  function otherBack() { view.otherPage = null; view.lanyardScanId = null; view.lanyardLastDone = null; render(); }
+  function otherBack() {
+    if (view.otherPage === "lanyardqr" && view.scanJob) { view.scanJob = null; view.lanyardScanId = null; view.lanyardLastDone = null; render(); return; }   // back to the two choices
+    view.otherPage = null; view.lanyardScanId = null; view.lanyardLastDone = null; render();
+  }
 
   function submitPin(value) {
     if (value === DEMO_PIN) {
@@ -7797,8 +7860,8 @@
             '</span></button>' +
             '<button class="lookup-item has-avatar" data-action="otherPage" data-page="lanyardqr" type="button">' +
               otherIcon("lanyardqr") + '<span class="lookup-text">' +
-              '<span class="lookup-name">Lanyard QR codes</span>' +
-              '<span class="lookup-meta">' + lanyardQrCounts().done + ' of ' + lanyardQrCounts().total + ' QR codes in lanyards &middot; scan to mark</span>' +
+              '<span class="lookup-name">Quick scanner</span>' +
+              '<span class="lookup-meta">' + 'Lanyards ' + scanJobCounts(SCAN_JOBS.qr).done + ' of ' + scanJobCounts(SCAN_JOBS.qr).total + ' &middot; envelopes ' + scanJobCounts(SCAN_JOBS.fob).done + ' of ' + scanJobCounts(SCAN_JOBS.fob).total + '</span>' +
             '</span></button>' +
             '<button class="lookup-item has-avatar" data-action="otherPage" data-page="followups" type="button">' +
               otherIcon("followups") + '<span class="lookup-text">' +
@@ -7829,7 +7892,7 @@
         return;
       }
 
-      var pageTitle = view.otherPage === "notready" ? "No lanyard yet" : view.otherPage === "lanyardqr" ? "Lanyard QR codes" : view.otherPage === "followups" ? "Follow-ups" : view.otherPage === "airport" ? "Airport pickup" : (view.otherPage === "dietary" ? "Dietary requirements" : (view.otherPage === "walkins" ? "Walk-ins" : "Team rosters"));
+      var pageTitle = view.otherPage === "notready" ? "No lanyard yet" : view.otherPage === "lanyardqr" ? (view.scanJob ? scanJob().title : "Quick scanner") : view.otherPage === "followups" ? "Follow-ups" : view.otherPage === "airport" ? "Airport pickup" : (view.otherPage === "dietary" ? "Dietary requirements" : (view.otherPage === "walkins" ? "Walk-ins" : "Team rosters"));
       caption.textContent = "Tap Back to return to the other lists.";
 
       var body = "";
@@ -7847,33 +7910,7 @@
             section("Printed, not attached", missing.filter(function (r) { return r.qrPrinted; }))
           : '<div class="empty-note">Everyone has a lanyard printed and attached.</div>';
       } else if (view.otherPage === "lanyardqr") {
-        var lq = lanyardQrCounts();
-        var lpct = lq.total ? Math.round(lq.done / lq.total * 100) : 0;
-        var lr = view.lanyardScanId ? byId(state.registrants, view.lanyardScanId) : null;
-        var progress = '<div class="card" style="padding:12px 14px">' +
-            '<div class="task-head" style="margin:0 0 8px"><span>QR codes in lanyards</span><span class="mono">' + lq.done + ' / ' + lq.total + '</span></div>' +
-            '<div class="capacity-row"><div class="capacity-track"><div class="capacity-fill" style="width:' + lpct + '%"></div></div><span class="capacity-label mono">' + lpct + '%</span></div>' +
-          '</div>';
-        if (!lr) {
-          body = progress +
-            '<p class="screen-sub" style="margin:4px 0 0">Scan each printed card as it goes into a lanyard. You\u2019ll see the full name, then tap one button to mark it.</p>' +
-            '<button class="btn btn-primary btn-block lanyard-big-btn" data-action="lanyardScan" type="button">Start scanning</button>';
-        } else {
-          var done = !!lr.qrInserted;
-          var site = isOnsite(lr) ? "On-site" : "Off-site";
-          body = progress +
-            '<div class="card lanyard-confirm' + (done ? ' is-done' : '') + '">' +
-              '<div class="lanyard-confirm-name">' + esc(holderName(lr)) + '</div>' +
-              '<div class="lanyard-confirm-meta mono">' + esc(lr.id) + (lr.team ? ' &middot; Team ' + esc(String(lr.team).replace(/^\s*team\s+/i, "")) : '') + ' &middot; ' + site + '</div>' +
-              (needsLanyardPrep(lr) ? '' : '<div class="lanyard-confirm-meta">Walk-in &middot; no lanyard prep needed</div>') +
-              (done
-                ? '<div class="lanyard-confirm-status">&#10003; Already marked in lanyard' + (lr.qrInsertedAt ? ' ' + esc(lr.qrInsertedAt) : '') + (lr.qrInsertedBy ? ' by ' + esc(lr.qrInsertedBy) : '') + '</div>' +
-                  '<button class="btn btn-primary btn-block lanyard-big-btn" data-action="lanyardScan" type="button">Scan next</button>' +
-                  '<button class="btn btn-block" data-action="lanyardUndo" data-id="' + esc(lr.id) + '" type="button" style="margin-top:8px">Undo \u2014 it\u2019s not in the lanyard</button>'
-                : '<button class="btn btn-primary btn-block lanyard-big-btn" data-action="lanyardYes" data-id="' + esc(lr.id) + '" type="button">&#10003; Yes, it\u2019s in the lanyard</button>' +
-                  '<button class="btn btn-block" data-action="lanyardScan" type="button" style="margin-top:8px">Wrong card \u2014 scan again</button>') +
-            '</div>';
-        }
+        body = quickScannerHtml();
       } else if (view.otherPage === "followups") {
         var flaggedAll = state.registrants.filter(function (r) { return r.issues && r.issues.length; });
         var typeCounts = {};
@@ -8461,12 +8498,12 @@
       caption.textContent = "Real camera + live QR decoding, running in your browser.";
       var setupMode = view.cameraMode === "setup";
       var lanyardMode = view.cameraMode === "lanyard";
-      var lqc = lanyardMode ? lanyardQrCounts() : null;
+      var lqc = lanyardMode ? scanJobCounts(scanJob()) : null;
       el.innerHTML =
         '<button class="back-link" data-action="cancelCamera" type="button">&larr; ' + (lanyardMode ? 'Done' : 'Cancel') + '</button>' +
-        (lanyardMode ? '<h2 class="screen-title">Lanyard QR codes</h2>' +
-          (view.lanyardLastDone ? '<div class="lanyard-last">&#10003; ' + esc(view.lanyardLastDone) + ' marked as in the lanyard</div>' : '') +
-          '<p class="screen-sub" style="margin:0">' + lqc.done + ' of ' + lqc.total + ' QR codes in lanyards</p>' : '') +
+        (lanyardMode ? '<h2 class="screen-title">' + scanJob().title + '</h2>' +
+          (view.lanyardLastDone ? '<div class="lanyard-last">&#10003; ' + esc(view.lanyardLastDone) + ' ' + scanJob().last + '</div>' : '') +
+          '<p class="screen-sub" style="margin:0">' + lqc.done + ' of ' + lqc.total + ' done</p>' : '') +
         (setupMode ? '<h2 class="screen-title">Scan setup code</h2><p class="screen-sub" style="margin:0">Scan the setup QR shown on an already-connected phone (Settings &rarr; Share QR code &rarr; step 2).</p>' : '') +
         '<div id="cameraErrorBox" class="camera-error" style="display:none"></div>' +
         '<div class="camera-frame">' +
@@ -8476,7 +8513,7 @@
         '</div>' +
         (setupMode ? '' :
         '<div class="manual-entry">' +
-          '<label for="manualId">Or type the ID printed on the lanyard</label>' +
+          '<label for="manualId">' + (lanyardMode ? scanJob().manual : 'Or type the ID printed on the lanyard') + '</label>' +
           '<div class="manual-entry-row">' +
             '<input class="text-input mono" id="manualId" type="text" placeholder="e.g. YSA-0001" autocomplete="off" autocapitalize="characters">' +
             '<button class="btn" data-action="manualGo" type="button">Go</button>' +
@@ -9186,6 +9223,7 @@
       else if (action === "presetReset") selectPreset(pscopeOf(t), scopeOf(pscopeOf(t)).id);
       else if (action === "presetDelete") { view.confirm = { kind: "deletePreset", scope: pscopeOf(t) }; render(); }
       else if (action === "otherPage") setOtherPage(t.getAttribute("data-page"));
+      else if (action === "scanJob") { view.scanJob = t.getAttribute("data-job"); view.lanyardScanId = null; view.lanyardLastDone = null; render(); }
       else if (action === "lanyardScan") { view.lanyardScanId = null; openCamera("lanyard"); }
       else if (action === "lanyardYes") lanyardYes(t.getAttribute("data-id"));
       else if (action === "lanyardUndo") lanyardUndo(t.getAttribute("data-id"));
