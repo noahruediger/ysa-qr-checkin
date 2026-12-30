@@ -135,8 +135,8 @@ function addFeedEvent_(body, out) {
     feed.seq += 1;
     ev.s = feed.seq;
     if (out.of) ev.of = out.of;   // the event this one undid
-    var undoKey = saveUndo_(out._undo);   // Undo.gs
-    if (undoKey) ev.u = undoKey;
+    if (out._key) ev.k = out._key;   // its line in the Log tab, where the undo data is
+    if (out._data) ev.u = 1;
     feed.items.push(ev);
     var dropped = feed.items.length > FEED_MAX ? feed.items.splice(0, feed.items.length - FEED_MAX) : [];
     var json = JSON.stringify(feed);

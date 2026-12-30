@@ -877,6 +877,7 @@
   .live-dot.is-off { background: var(--critical); animation: none; }
   @keyframes liveDot { 0% { box-shadow: 0 0 0 0 rgba(56, 118, 29, .5); } 100% { box-shadow: 0 0 0 8px rgba(56, 118, 29, 0); } }
   .live-feed-list { display: flex; flex-direction: column; gap: 6px; max-height: 420px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .change-log { display: flex; flex-direction: column; gap: 6px; }
   .live-feed-row { display: flex; align-items: stretch; gap: 6px; flex: none; }
   .live-feed-row .live-feed-item { flex: 1; min-width: 0; }
   .live-feed-undo { flex: none; min-width: 66px; padding: 0 10px; font: inherit; font-size: 13px; font-weight: 600; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface); color: var(--accent-ink); cursor: pointer; }
@@ -1392,6 +1393,29 @@
     page-break-after: always;
     overflow: hidden;
   }
+  /* ---------- List printer: A4 landscape tables ---------- */
+  .list-page { width: 297mm; height: 209mm; box-sizing: border-box; padding: 8mm; background: #fff; color: #000; font-family: Arial, Helvetica, sans-serif; overflow: hidden; position: relative; break-after: page; page-break-after: always; }
+  .list-page:last-child { break-after: auto; page-break-after: auto; }
+  .list-page-head { display: flex; justify-content: space-between; align-items: flex-end; height: 9mm; padding-bottom: 1.5mm; box-sizing: border-box; font-size: 9pt; }
+  .list-page-head b { font-size: 15pt; line-height: 1; margin-right: 3mm; }
+  .list-page-foot { position: absolute; left: 8mm; right: 8mm; bottom: 4mm; font-size: 7pt; color: #444; display: flex; justify-content: space-between; }
+  .list-table { width: 281mm; border-collapse: collapse; table-layout: fixed; font-size: 7.5pt; line-height: 1.18; }
+  .list-table th { text-align: left; font-size: 7.5pt; background: #000; color: #fff; padding: 1mm 1.2mm; font-weight: 700; text-transform: none; letter-spacing: 0; line-height: 1.2; border: 0; position: static; white-space: nowrap; }
+  .list-table tbody tr, .list-table tbody tr:hover { background: none; cursor: default; }
+  .list-table td { padding: 0.55mm 1.2mm; color: #000; font-size: inherit; border-bottom: 0.25mm solid #aaa; vertical-align: top; overflow-wrap: anywhere; }
+  .list-table .lp-letter td { background: #ddd; font-weight: 700; font-size: 10pt; padding: 0.5mm 1.5mm; border-bottom: 0; }
+  .list-table .lp-name { font-size: 9.6pt; font-weight: 700; line-height: 1.1; }
+  .list-table .lp-big { font-size: 8.6pt; font-weight: 700; }
+  .list-table .lp-sub { color: #333; }
+  .list-table .lp-box { display: block; width: 4mm; height: 4mm; border: 0.35mm solid #000; margin: 0.3mm auto 0; text-align: center; font-size: 9pt; line-height: 3.8mm; font-weight: 700; }
+  .list-measure { position: absolute; left: -10000px; top: 0; visibility: hidden; }
+  .list-preview { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .list-preview.is-all { max-height: 78vh; overflow-y: auto; overscroll-behavior: contain; }
+  .list-preview .list-page { margin-bottom: 5mm; box-shadow: 0 1mm 4mm rgba(0,0,0,0.18); }
+  .list-preview .list-page:last-child { margin-bottom: 0; }
+  .list-choice { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface); }
+  .list-choice input { width: 20px; height: 20px; flex: none; }
+  .list-choice.is-soon { opacity: 0.55; }
   .walkin-sign-btn { margin: 10px 0; }
   .walkin-sign-preview { max-width: 420px; margin: 0 auto; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: #fff; }
   .walkin-sign-preview svg { display: block; width: 100%; height: auto; }
@@ -1689,6 +1713,18 @@
   .photo-viewer-name { color: #fff; font-family: "Fraunces", Georgia, serif; font-size: 22px; font-weight: 600; line-height: 1.2; }
   .photo-viewer-meta { color: rgba(255,255,255,0.7); font-size: 12px; margin-top: 2px; }
   .photo-viewer-hint { color: rgba(255,255,255,0.45); font-size: 11px; margin-top: 4px; }
+  .photo-viewer-bar { flex: none; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; background: #000; }
+  .photo-viewer-btns { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .photo-viewer-btns .btn { flex: 1 1 130px; max-width: 220px; min-height: 46px; }
+  .crop-stage { flex: 1; min-height: 0; position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .crop-stage canvas { position: absolute; display: block; }
+  .crop-box { position: absolute; border: 2px solid #fff; box-shadow: 0 0 0 9999px rgba(0,0,0,0.6); cursor: move; touch-action: none; }
+  .crop-box::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to right, transparent 33.2%, rgba(255,255,255,.35) 33.2% 33.5%, transparent 33.5% 66.5%, rgba(255,255,255,.35) 66.5% 66.8%, transparent 66.8%), linear-gradient(to bottom, transparent 33.2%, rgba(255,255,255,.35) 33.2% 33.5%, transparent 33.5% 66.5%, rgba(255,255,255,.35) 66.5% 66.8%, transparent 66.8%); }
+  .crop-grip { position: absolute; width: 44px; height: 44px; margin: -22px; touch-action: none; }
+  .crop-grip::after { content: ""; position: absolute; inset: 13px; background: #fff; border-radius: 4px; }
+  .crop-grip[data-g="nw"] { left: 0; top: 0; cursor: nwse-resize; } .crop-grip[data-g="se"] { left: 100%; top: 100%; cursor: nwse-resize; }
+  .crop-grip[data-g="ne"] { left: 100%; top: 0; cursor: nesw-resize; } .crop-grip[data-g="sw"] { left: 0; top: 100%; cursor: nesw-resize; }
+  .crop-msg { color: rgba(255,255,255,0.8); font-size: 13px; text-align: center; }
   .photo-viewer-missing { color: #fff; padding: 40px 20px; border: 1px dashed rgba(255,255,255,0.4); border-radius: 12px; margin: 20px; }
 
   /* ---------- Staff access list ---------- */
@@ -2835,7 +2871,7 @@
 
   function mapServerRegistrant(r) {
     var mapped = {
-      id: r.id, name: r.name, ward: r.ward, stake: r.stake, dietary: r.dietary,
+      id: r.id, name: r.name, preferred: r.preferred || null, ward: r.ward, stake: r.stake, dietary: r.dietary,
       checkedIn: !!r.checkedIn, checkedInAt: friendlyTime(r.checkedInAt),
       qrPrinted: !!r.qrPrinted, qrPrintedAt: friendlyTime(r.qrPrintedAt),
       lost: !!r.lost, lostAt: friendlyTime(r.lostAt),
@@ -4398,8 +4434,8 @@
     }).catch(function () { msg.textContent = "Couldn’t open the camera. Allow it in the browser, or choose a photo file."; });
   }
 
-  function retakePhoto(id) {
-    takePhoto(function (uri) {
+  function retakePhoto(id) { takePhoto(function (uri) { savePhoto(id, uri); }); }
+  function savePhoto(id, uri) {
       var r = byId(state.registrants, id);
       if (!r) return;
       var prev = { photo: r.photo, photoOrig: r.photoOrig, photoBig: r.photoBig };
@@ -4411,7 +4447,7 @@
       var undo = function (why) {
         var cur = liveRegistrant(id, r);
         cur.photo = prev.photo; cur.photoOrig = prev.photoOrig; cur.photoBig = prev.photoBig;
-        view.photoNote = { id: id, text: "The new photo wasn’t saved — " + friendlyErr(why) + " Take it again." };
+        view.photoNote = { id: id, text: "The new photo wasn’t saved — " + friendlyErr(why) + " Try again." };
         render();
       };
       apiPost({ action: "setPhoto", id: id, photo: uri }).then(function (res) {
@@ -4421,7 +4457,90 @@
         view.photoNote = { id: id, text: "New photo saved." + (cur.qrPrinted && cur.quickPrint !== "waiting" ? " Their printed lanyard still has the old one: tap Send to quick print for a new lanyard." : "") };
         render();
       }).catch(undo);
+  }
+
+  // ---------- crop the photo they already have ----------
+  // Full screen: drag the box or its corners, turn it if it's sideways, save. The old photo stays in Drive.
+  function cropPhoto(id) {
+    var r = byId(state.registrants, id);
+    if (!r || !r.photo) return;
+    closeCamOverlay();
+    var box = document.createElement("div");
+    camOverlay = box;   // same slot as the camera, so refreshes leave it alone
+    box.className = "photo-viewer";
+    box.innerHTML = '<div class="photo-viewer-inner" role="dialog" aria-modal="true" aria-label="Crop photo">' +
+      '<div class="photo-viewer-bar"><button class="btn" id="cropBack" type="button">Cancel</button><button class="btn" id="cropTurn" type="button" disabled>&#8635; Turn</button></div>' +
+      '<div class="crop-stage" id="cropStage"></div>' +
+      '<div class="photo-viewer-caption"><div class="crop-msg" id="cropMsg">Loading the full photo&hellip;</div>' +
+      '<div class="photo-viewer-btns"><button class="btn btn-primary" id="cropSave" type="button" disabled>Save crop</button></div></div></div>';
+    document.querySelector(".app-shell").appendChild(box);
+    var q = function (x) { return box.querySelector(x); }, stage = q("#cropStage"), msg = q("#cropMsg"), src = null, el = null, view0 = null, c = null;
+    q("#cropBack").addEventListener("click", closeCamOverlay);
+    var place = function () {
+      if (!src || camOverlay !== box) return;
+      var pad = 26, k = Math.min((stage.clientWidth - pad * 2) / src.width, (stage.clientHeight - pad * 2) / src.height);
+      view0 = { k: k, x: (stage.clientWidth - src.width * k) / 2, y: (stage.clientHeight - src.height * k) / 2 };
+      src.style.width = src.width * k + "px"; src.style.height = src.height * k + "px"; src.style.left = view0.x + "px"; src.style.top = view0.y + "px";
+      el.style.left = view0.x + c.x * k + "px"; el.style.top = view0.y + c.y * k + "px"; el.style.width = c.w * k + "px"; el.style.height = c.h * k + "px";
+    };
+    var use = function (canvas) {   // start with the whole photo
+      src = canvas; c = { x: 0, y: 0, w: src.width, h: src.height };
+      stage.innerHTML = ""; stage.appendChild(src);
+      el = document.createElement("div"); el.className = "crop-box";
+      el.innerHTML = ["nw", "ne", "sw", "se"].map(function (g) { return '<div class="crop-grip" data-g="' + g + '"></div>'; }).join("");
+      stage.appendChild(el); place();
+    };
+    var drag = null;
+    stage.addEventListener("pointerdown", function (e) {
+      if (!el || !el.contains(e.target)) return;
+      e.preventDefault(); try { stage.setPointerCapture(e.pointerId); } catch (x) { /* fine */ }
+      drag = { g: e.target.getAttribute("data-g") || "", px: e.clientX, py: e.clientY, x: c.x, y: c.y, w: c.w, h: c.h };
     });
+    stage.addEventListener("pointermove", function (e) {
+      if (!drag) return;
+      var dx = (e.clientX - drag.px) / view0.k, dy = (e.clientY - drag.py) / view0.k, min = Math.min(60 / view0.k, src.width, src.height);
+      var lim = function (v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }, x2 = drag.x + drag.w, y2 = drag.y + drag.h;
+      if (!drag.g) { c.x = lim(drag.x + dx, 0, src.width - c.w); c.y = lim(drag.y + dy, 0, src.height - c.h); }
+      else {
+        if (/w/.test(drag.g)) { c.x = lim(drag.x + dx, 0, x2 - min); c.w = x2 - c.x; } else c.w = lim(drag.w + dx, min, src.width - drag.x);
+        if (/n/.test(drag.g)) { c.y = lim(drag.y + dy, 0, y2 - min); c.h = y2 - c.y; } else c.h = lim(drag.h + dy, min, src.height - drag.y);
+      }
+      place();
+    });
+    ["pointerup", "pointercancel"].forEach(function (n) { stage.addEventListener(n, function () { drag = null; }); });
+    var onSize = function () { if (camOverlay !== box) window.removeEventListener("resize", onSize); else place(); };
+    window.addEventListener("resize", onSize);
+    q("#cropTurn").addEventListener("click", function () {
+      var t = document.createElement("canvas"); t.width = src.height; t.height = src.width;
+      var g = t.getContext("2d"); g.translate(t.width, 0); g.rotate(Math.PI / 2); g.drawImage(src, 0, 0);
+      use(t);
+    });
+    q("#cropSave").addEventListener("click", function () {
+      var out = document.createElement("canvas"); out.width = Math.max(1, Math.round(c.w)); out.height = Math.max(1, Math.round(c.h));
+      out.getContext("2d").drawImage(src, Math.round(c.x), Math.round(c.y), out.width, out.height, 0, 0, out.width, out.height);
+      var uri = shrinkToJpeg(out, out.width, out.height);
+      closeCamOverlay(); savePhoto(id, uri);
+    });
+    // Has to come as data (not a Drive link), or the browser won't let the cropped copy be saved.
+    var ready = function (uri) {
+      var img = new Image();
+      img.onload = function () {
+        if (camOverlay !== box) return;
+        var k = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight)), t = document.createElement("canvas");
+        t.width = Math.round(img.naturalWidth * k); t.height = Math.round(img.naturalHeight * k);
+        t.getContext("2d").drawImage(img, 0, 0, t.width, t.height);
+        use(t); q("#cropSave").disabled = false; q("#cropTurn").disabled = false;
+        msg.textContent = Math.max(t.width, t.height) < 500 ? "Only a small copy of this photo could be loaded, so a tight crop will look blurry. Retaking it may be better." : "Drag the corners, or drag the box to move it.";
+      };
+      img.onerror = function () { msg.textContent = "Couldn’t open this photo. Retake it instead."; };
+      img.src = uri;
+    };
+    var have = [r.photoBig, r.photo].filter(function (u) { return /^data:/.test(u || ""); })[0];
+    if (r.photoBig && /^data:/.test(r.photoBig)) ready(r.photoBig);
+    else if (!BACKEND_URL || (/^data:/.test(r.photo) && !r.photoOrig)) { if (have) ready(have); else msg.textContent = "This photo can’t be cropped here."; }
+    else fetch(apiBase() + "action=photo&size=full&id=" + encodeURIComponent(id)).then(function (x) { return x.json(); })
+      .then(function (d) { if (d && d.ok && d.dataUri) ready(d.dataUri); else throw 0; })
+      .catch(function () { if (have) ready(have); else msg.textContent = "Couldn’t load the full photo. Check the connection and try again."; });
   }
 
   // ---------- Print tab: Lanyards | Quick print | Envelope stickers ----------
@@ -4553,7 +4672,7 @@
     return stickerPeople().filter(function (r) {
       if (view.stickerNew && r.fobPrinted) return false;
       if (view.stickerCollege && r.college !== view.stickerCollege) return false;
-      return !term || (holderName(r) + " " + r.name + " " + r.id + " " + (r.block || "") + " " + r.room).toLowerCase().indexOf(term) !== -1;
+      return !term || (holderName(r) + " " + (r.preferred || "") + " " + r.id + " " + (r.block || "") + " " + r.room).toLowerCase().indexOf(term) !== -1;
     });
   }
   function stickersTick(on) {
@@ -5052,6 +5171,152 @@
       '<button class="tab-btn' + (t === "print" ? ' active' : '') + '" data-action="walkinsTab" data-tab="print" type="button">Print blank cards</button>' +
       '<button class="tab-btn' + (t === "qr" ? ' active' : '') + '" data-action="walkinsTab" data-tab="qr" type="button">Sign-up QR</button>' +
     '</div>';
+  }
+
+  // ---------- Other > List printer ----------
+  // Paper lists, A4 landscape. LISTS: each can be switched on or off; the ones marked soon come once the
+  // master list's layout is settled, and use the same table.
+  var LISTS = [
+    { key: "master", name: "Master list", sub: "Everyone in the app", title: "Master list", who: function () { return true; } },
+    { key: "stjohns", name: "St John\u2019s", soon: true }, { key: "cromwell", name: "Cromwell", soon: true }, { key: "womens", name: "Women\u2019s", soon: true },
+    { key: "offsite", name: "Off-site", soon: true }, { key: "shirts", name: "Shirt orders", soon: true }
+  ];
+  var listPrefs = { on: { master: true }, sort: "last" };
+  try { listPrefs = Object.assign(listPrefs, JSON.parse(localStorage.getItem("qrListPrefs") || "{}")); } catch (e) { /* defaults */ }
+  function saveListPrefs() { try { localStorage.setItem("qrListPrefs", JSON.stringify(listPrefs)); } catch (e) { /* this visit only */ } }
+  var listExtra = null, listExtraErr = "", listExtraBusy = false;   // emergency contacts: only asked for on this page
+  function openListPrinter() {
+    listExtraErr = "";
+    if (!BACKEND_URL || listExtraBusy) return;
+    listExtraBusy = true;
+    trackedFetch(apiUrl({ action: "printList" })).then(function (d) {
+      listExtraBusy = false;
+      if (d && d.ok && d.people) listExtra = d.people; else listExtraErr = friendlyErr(d && d.error);
+      if (view.otherPage === "lists") renderKeepingScroll();
+    }, function (e) { listExtraBusy = false; listExtraErr = friendlyErr(e); if (view.otherPage === "lists") renderKeepingScroll(); });
+  }
+  function listLast(r) { return String(r.lastName || "").replace(/\s+/g, " ").trim(); }
+  function listFirst(r) { return String(r.firstName || (r.lastName ? "" : r.name) || "").replace(/\s+/g, " ").trim(); }
+  function listName(r) { var l = listLast(r), f = listFirst(r); return (listPrefs.sort === "first" ? (f + " " + l).trim() : [l, f].filter(Boolean).join(", ")) || r.name; }
+  function listSortKey(r) { return listPrefs.sort === "first" ? listFirst(r) + " " + listLast(r) : listLast(r) + " " + listFirst(r); }
+  function listPeople(l) {
+    return state.registrants.filter(l.who).map(function (r) { return { r: r, k: listSortKey(r).trim() }; }).sort(function (a, b) { return a.k.localeCompare(b.k, undefined, { sensitivity: "base" }) || String(a.r.id).localeCompare(String(b.r.id)); });
+  }
+  function listLetter(k) { var c = k.normalize ? k.normalize("NFD").charAt(0) : k.charAt(0); return /[a-z]/i.test(c) ? c.toUpperCase() : "#"; }
+  // [heading, width in mm, cell]
+  var LIST_COLS = [
+    ["In", 8, function (r) { return '<span class="lp-box">' + (r.checkedIn ? '&#10003;' : '') + '</span>'; }],
+    ["Name", 50, function (r) {
+      return '<div class="lp-name">' + esc(listName(r)) + '</div><div class="lp-sub">' + [esc(r.id), r.gender ? esc(r.gender) : "", r.team ? "<b>" + esc(String(r.team).replace(/^\s*team\s+/i, "")) + "</b>" : "", r.walkin ? "Walk-in" : ""].filter(Boolean).join(" &middot; ") + '</div>';
+    }],
+    ["Staying", 34, function (r) {
+      if (r.walkin) return "Walk-in";
+      if (!isOnsite(r)) return "Off-site";
+      return hasRoom(r) ? '<div class="lp-big">' + esc(r.college || "") + " " + esc(r.room) + '</div>' + esc(String(r.block || "").trim()) : '<div class="lp-big">On-site</div>No room yet';
+    }],
+    ["Ward and stake", 37, function (r) { return r.ward === "Walk-in" ? "" : esc(r.ward || "") + (r.stake ? '<div class="lp-sub">' + esc(r.stake) + '</div>' : ""); }],
+    ["Phone", 21, function (r) { return '<span style="white-space:nowrap">' + esc(listPhone(r.phone)) + '</span>'; }],
+    ["Emergency contact", 36, function (r) {
+      var x = (listExtra || {})[r.id] || {};
+      return x.en || x.ep ? esc(x.en) + (x.er ? " (" + esc(x.er) + ")" : "") + '<div class="lp-sub">' + esc(listPhone(x.ep)) + '</div>' : "";
+    }],
+    ["Shirt", 22, function (r) {
+      if (!hasShirtOrder(r)) return "";
+      var n = parseInt(r.shirtsOrdered, 10) || 1, paid = sheetFact(r.shirtPaid);
+      return (n > 1 ? n + " &times; " : "") + esc([r.shirtColour, r.shirtSize].filter(Boolean).join(", ")) + '<div class="lp-sub">' + (paid.empty ? "Paid?" : /^y/i.test(paid.text) ? "Paid" : "<b>NOT PAID</b>") + '</div>';
+    }],
+    ["Food, allergies, medical", 41, function (r) {
+      return [r.allergy ? "<b>Allergy:</b> " + esc(r.allergy) : "", r.dietary && String(r.dietary).toLowerCase() !== String(r.allergy || "").toLowerCase() ? "<b>Diet:</b> " + esc(r.dietary) : "", r.medical ? "<b>Medical: see app</b>" : ""].filter(Boolean).join("<br>");
+    }],
+    ["Temple and airport", 32, function (r) {
+      var ord = String(r.templeOrdinance || "").replace(/\s*(and confirmations|-\s*(fe)?male)\s*$/i, "");
+      return [ord || r.templeSession ? esc(ord || "Temple") + (r.templeSession ? " <b>" + esc(r.templeSession) + "</b>" : "") : "", r.templeBus ? "Temple bus " + esc(r.templeBus) : "", r.needsPickup ? "<b>Airport pickup</b> " + esc(r.pickupTime || "") : ""].filter(Boolean).join("<br>");
+    }]
+  ];
+  // 0412345678 -> 0412 345 678. Anything else is left as it was typed.
+  function listPhone(v) { var t = String(v || "").trim(), d = t.replace(/[\s()-]/g, "").replace(/^\+?61(?=4\d{8}$)/, "0"); return /^04\d{8}$/.test(d) ? d.slice(0, 4) + " " + d.slice(4, 7) + " " + d.slice(7) : t; }
+  function listTable(rows) {
+    return '<table class="list-table"><colgroup>' + LIST_COLS.map(function (c) { return '<col style="width:' + c[1] + 'mm">'; }).join("") + '</colgroup><thead><tr>' +
+      LIST_COLS.map(function (c) { return "<th>" + c[0] + "</th>"; }).join("") + '</tr></thead><tbody>' + rows + '</tbody></table>';
+  }
+  // Rows are different heights, so they're measured off-screen first and then dealt out to pages.
+  function listPages(l) {
+    var people = listPeople(l), rows = [], letter = "";
+    people.forEach(function (p) {
+      var c = listLetter(p.k);
+      if (c !== letter) { letter = c; rows.push({ head: true, html: '<tr class="lp-letter"><td colspan="' + LIST_COLS.length + '">' + c + '</td></tr>' }); }
+      rows.push({ k: listName(p.r), html: "<tr>" + LIST_COLS.map(function (col) { return "<td>" + col[2](p.r) + "</td>"; }).join("") + "</tr>" });
+    });
+    var m = document.createElement("div");
+    m.className = "list-page list-measure"; m.style.height = "auto";
+    m.innerHTML = listTable(rows.map(function (x) { return x.html; }).join(""));
+    document.body.appendChild(m);
+    var headH = m.querySelector("thead").getBoundingClientRect().height, trs = m.querySelectorAll("tbody tr");
+    rows.forEach(function (x, i) { x.h = trs[i].getBoundingClientRect().height; });
+    m.remove();
+    var room = (209 - 8 - 9 - 8) * MM_PX - headH - 2, pages = [], cur = [], used = 0;
+    rows.forEach(function (x, i) {
+      var need = x.h + (x.head && rows[i + 1] ? rows[i + 1].h : 0);   // a letter never sits alone at the bottom
+      if (used + need > room && cur.length) { pages.push(cur); cur = []; used = 0; }
+      cur.push(x); used += x.h;
+    });
+    if (cur.length) pages.push(cur);
+    var when = new Date().toLocaleString("en-AU", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+    return pages.map(function (pg, i) {
+      var names = pg.filter(function (x) { return !x.head; }), a = names[0].k, b = names[names.length - 1].k;
+      return '<div class="list-page"><div class="list-page-head"><span><b>' + esc(l.title) + '</b>' + esc(a) + ' &ndash; ' + esc(b) + '</span><span>' + people.length + ' people &middot; Page ' + (i + 1) + ' of ' + pages.length + '</span></div>' +
+        listTable(pg.map(function (x) { return x.html; }).join("")) +
+        '<div class="list-page-foot"><span>Brisbane YSA Convention. Private: has phone numbers and health details. Keep it with staff.</span><span>Printed ' + esc(when) + '</span></div></div>';
+    });
+  }
+  function listsOn() { return LISTS.filter(function (l) { return !l.soon && listPrefs.on[l.key]; }); }
+  function listDoc() {   // every page of every list that's switched on; only worked out again when something changed
+    var key = JSON.stringify([listPrefs, listExtra ? Object.keys(listExtra).length : 0, peopleSig(state.registrants), state.registrants.length]);
+    if (!listDoc.kept || listDoc.kept.key !== key || listDoc.kept.extra !== listExtra) listDoc.kept = { key: key, extra: listExtra, pages: [].concat.apply([], listsOn().map(listPages)) };
+    return listDoc.kept.pages;
+  }
+  function listPrinterHtml() {
+    var on = listsOn(), waiting = BACKEND_URL && !listExtra && !listExtraErr, n = waiting || !on.length ? 0 : listDoc().length;
+    return '<p class="screen-sub" style="margin:0">Turn on the lists you want, then print them all in one go. A4, landscape, black and white.</p>' +
+      '<div class="lanyard-list">' + LISTS.map(function (l) {
+        return '<label class="list-choice' + (l.soon ? ' is-soon' : '') + '"><input type="checkbox" data-list="' + l.key + '"' + (l.soon ? ' disabled' : listPrefs.on[l.key] ? ' checked' : '') + '><span class="lookup-text"><span class="lookup-name">' + esc(l.name) + '</span><span class="lookup-meta">' +
+          (l.soon ? 'Coming next' : esc(l.sub) + ' &middot; ' + state.registrants.filter(l.who).length + ' people') + '</span></span></label>';
+      }).join("") + '</div>' +
+      '<div class="tabs preview-toggle" role="group" aria-label="Sort by">' + [["last", "Last name A&ndash;Z"], ["first", "First name A&ndash;Z"]].map(function (o) {
+        return '<button class="tab-btn' + (listPrefs.sort === o[0] ? ' active' : '') + '" data-action="listSort" data-sort="' + o[0] + '" type="button" aria-pressed="' + (listPrefs.sort === o[0]) + '">' + o[1] + '</button>';
+      }).join("") + '</div>' +
+      (listExtraErr ? '<div class="field-error">Couldn\u2019t load the emergency contacts, so that column is empty. ' + esc(listExtraErr) + ' <button class="btn btn-sm" data-action="listRetry" type="button">Try again</button></div>' : '') +
+      '<button class="btn btn-primary btn-block btn-lg" data-action="printLists" type="button"' + (n ? '' : ' disabled') + '>' + (waiting ? 'Getting everyone\u2019s details&hellip;' : n ? 'Print ' + n + (n === 1 ? ' page' : ' pages') : 'Turn on a list to print') + '</button>' +
+      (n ? '<div class="print-preview-head"><strong>Preview</strong><span>' + (previewIsAll() ? n + ' pages' : 'Page 1 of ' + n) + '</span></div>' + previewToggleHtml() + '<div class="list-preview' + (previewIsAll() ? ' is-all' : '') + '" id="listPreview"></div>' : '');
+  }
+  function bindListPrinter() {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-list]"), function (c) {
+      c.addEventListener("change", function () { listPrefs.on[c.getAttribute("data-list")] = c.checked; saveListPrefs(); renderKeepingScroll(); });
+    });
+    var box = document.getElementById("listPreview");
+    if (!box) return;
+    var all = previewIsAll(), pages = listDoc();
+    var sizer = document.createElement("div"), hold = document.createElement("div");
+    hold.style.cssText = "width:297mm;transform-origin:0 0"; hold.innerHTML = (all ? pages : pages.slice(0, 1)).join("");
+    sizer.style.overflow = "hidden"; sizer.appendChild(hold); box.appendChild(sizer);
+    if (all) sizer.style.height = "3000px";
+    var k = box.clientWidth / (297 * MM_PX);
+    hold.style.transform = "scale(" + k + ")";
+    sizer.style.height = Math.round(hold.offsetHeight * k) + "px";
+    if (all) keepPreviewScroll(box);
+  }
+  function printLists() {
+    var pages = listDoc();
+    if (!pages.length) return;
+    var box = document.getElementById("printSheet");
+    box.classList.remove("is-fold", "is-duplex", "no-cut");
+    box.innerHTML = pages.join("");
+    if (!document.getElementById("landscapePage")) {   // taken off again after printing
+      var st = document.createElement("style"); st.id = "landscapePage"; st.textContent = "@page { size: A4 landscape; margin: 0; }";
+      document.body.appendChild(st);   // after the app's own styles, which are in the body
+    }
+    document.body.classList.add("printing");
+    window.print();
   }
 
   // ---------- Other > Walk-ins > Live ----------
@@ -6002,13 +6267,14 @@
   }
   // u = the Sheet saved what changed. Printing and walk-ins can be undone without it.
   function canUndo(ev) { return !!ev.u || ev.a === "markPrinted" || ev.a === "registerWalkin"; }
+  function undoListOpen() { return dashboardOpen() || changeLogOpen(); }
+  // s = the number of a line on the Dashboard, or the code of a line in the Change log.
   function tapUndo(s) {
-    var ev = liveFeed.filter(function (x) { return x.s === s; })[0];
-    if (!ev || undoBusy[s]) return;
+    if (undoBusy[s]) return;
     clearTimeout(undoAskTimer);
     if (undoAsk !== s) {   // first tap asks, second tap does it
       undoAsk = s; undoNote = null;
-      undoAskTimer = setTimeout(function () { undoAsk = null; if (dashboardOpen()) renderKeepingScroll(); }, 5000);
+      undoAskTimer = setTimeout(function () { undoAsk = null; if (undoListOpen()) renderKeepingScroll(); }, 5000);
       renderKeepingScroll();
       return;
     }
@@ -6017,11 +6283,12 @@
     var finish = function (ok, text) {
       delete undoBusy[s];
       undoNote = { ok: ok, text: text };
-      if (dashboardOpen()) renderKeepingScroll();
+      if (undoListOpen()) renderKeepingScroll();
       pollRev();
+      if (changeLogOpen()) loadLog("new");
       if (ok) quietRefresh().catch(function () { /* the next poll picks it up */ });
     };
-    apiPost({ action: "undo", event: s }).then(function (res) {
+    apiPost(typeof s === "number" ? { action: "undo", event: s } : { action: "undo", key: s }).then(function (res) {
       if (!res || !res.ok) { finish(false, "Couldn’t undo that. " + (/unknown action/i.test(String(res && res.error)) ? "The Sheet’s Apps Script needs updating." : friendlyErr(res && res.error))); return; }
       finish(true, "Undone for " + (res.registrant ? String(res.registrant.name).trim() : res.done + (res.done === 1 ? " person" : " people")) + "." + (res.skipped ? " " + res.skipped + (res.skipped === 1 ? " was" : " were") + " changed again since, so left alone." : ""));
     }, function (err) { finish(false, "Couldn’t reach the Sheet, so check the list before trying again. " + friendlyErr(err)); });
@@ -6064,6 +6331,57 @@
       body + '</div>';
   }
 
+  // ---------- Other > Change log ----------
+  // Everything in the Sheet's Log tab, newest first, 50 at a time. Checks for new lines whenever the
+  // change counter moves (and every 20 s for lines that don't move it, like a reported problem).
+  var logRows = null, logMore = false, logTop = 0, logGone = {}, logRev = null, logBusy = "", logErr = "", logAt = 0;
+  function changeLogOpen() { return view.screen === "tab" && view.activeTab === "other" && view.otherPage === "changelog"; }
+  function openChangeLog() { logRows = null; logErr = ""; undoNote = null; undoAsk = null; loadLog("first"); }
+  function loadLog(kind) {   // "first" | "new" | "more"
+    if (!BACKEND_URL || logBusy || (kind !== "first" && !logRows)) return;
+    logBusy = kind; logAt = Date.now();
+    var ask = { action: "log" };
+    if (kind === "new") ask.after = logTop;
+    if (kind === "more" && logRows.length) ask.before = logRows[logRows.length - 1].r;
+    trackedFetch(apiUrl(ask)).then(function (d) {
+      logBusy = "";
+      if (!d || !d.ok) { logErr = /unknown action/i.test(String(d && d.error)) ? "The Sheet’s Apps Script needs updating." : friendlyErr(d && d.error); if (changeLogOpen()) renderKeepingScroll(); return; }
+      var had = {}, now = Date.now(), before = JSON.stringify([Object.keys(logGone), logErr]);
+      (logRows || []).forEach(function (x) { had[x.k + x.r] = true; });
+      var fresh = (d.rows || []).filter(function (x) { return kind === "first" || !had[x.k + x.r]; });
+      if (kind === "new") fresh.forEach(function (x) { x.arrived = now; });
+      logRows = kind === "first" ? fresh : kind === "new" ? fresh.concat(logRows) : logRows.concat(fresh);
+      if (kind !== "new") logMore = !!d.more;
+      logTop = Math.max(logTop && kind !== "first" ? logTop : 0, d.top || 0); logRev = d.rev; logErr = "";
+      logGone = {}; (d.gone || []).forEach(function (k) { logGone[k] = true; });
+      if (changeLogOpen() && (kind !== "new" || fresh.length || before !== JSON.stringify([Object.keys(logGone), logErr]))) renderKeepingScroll();
+    }, function (e) { logBusy = ""; logErr = friendlyErr(e); if (changeLogOpen()) renderKeepingScroll(); });
+  }
+  function changeLogHtml() {
+    if (!BACKEND_URL) return '<div class="empty-note">Connect this device to the Sheet (Settings) to see the change log.</div>';
+    var note = (undoNote ? '<div class="' + (undoNote.ok ? 'toast' : 'field-error') + '" role="status">' + esc(undoNote.text) + '</div>' : '') +
+      (logErr ? '<div class="field-error">Couldn’t load the change log. ' + esc(logErr) + '</div>' : '');
+    if (!logRows) return note + (logErr ? '<button class="btn" data-action="logRetry" type="button">Try again</button>' : '<div class="empty-note">Loading&hellip;</div>');
+    var day = "", now = Date.now();
+    return '<p class="screen-sub" style="margin:0"><span class="live-dot' + (sheetReachable === false ? ' is-off' : '') + '" style="display:inline-block;margin-right:8px" aria-hidden="true"></span>' + (sheetReachable === false ? 'Paused: offline' : 'Updates by itself. Newest first.') + '</p>' + note +
+      '<div class="change-log">' + logRows.map(function (x) {
+        var m = /^(\d{1,2} \w{3}),?\s*(.*)$/.exec(x.t) || [0, "", x.t], head = "";
+        if (m[1] !== day) { day = m[1]; head = '<div class="diet-head"><span>' + esc(day) + '</span></div>'; }
+        var gone = !!logGone[x.k], ask = undoAsk === x.k, what = x.a === "undo" ? "Redo" : "Undo";
+        var text = (x.a === "undo" || x.a === "setLost") && x.d ? x.d : (x.a === "markTask" ? (/^(QR|Fob l|Fob a)/.test(x.d) ? "Lanyard" : "Check-in list") : x.l) + (x.d ? ": " + x.d : ""), ic = feedIcon({ a: x.a, d: x.a === "setLost" || x.a === "markTask" ? (/^(QR|Fob l|Fob a)/.test(x.d) ? "Lanyard " : "") + x.d : x.l });
+        var age = x.arrived ? now - x.arrived : 99999, fresh = age < 8000, tap = x.id && byId(state.registrants, x.id);
+        var inner = '<span class="live-feed-icon ' + ic[1] + '" aria-hidden="true">' + ic[0] + '</span><span class="live-feed-text">' +
+          '<span class="live-feed-line">' + (x.n || x.id ? '<b>' + esc(x.n || x.id) + '</b> &middot; ' : '') + esc(text) + '</span>' +
+          '<span class="live-feed-meta">' + [esc(m[2]), x.by ? "by " + esc(x.by) : "", x.id && x.n ? esc(x.id) : "", gone ? "undone" : ""].filter(Boolean).join(" &middot; ") + '</span></span>';
+        var cls = 'live-feed-item' + (fresh ? ' is-new" style="animation-delay:-' + age + 'ms' : '');
+        return head + '<div class="live-feed-row' + (gone ? ' is-undone' : '') + '">' +
+          (tap ? '<button class="' + cls + '" data-action="scan" data-id="' + esc(x.id) + '" type="button">' + inner + '</button>' : '<div class="' + cls + '">' + inner + '</div>') +
+          (gone || !x.u ? '' : '<button class="live-feed-undo' + (ask ? ' is-ask' : '') + '" data-action="undoEvent" data-key="' + esc(x.k) + '" type="button"' + (undoBusy[x.k] ? ' disabled' : '') + ' aria-label="' + esc(what + ": " + (x.n ? x.n + ", " : "") + text) + '">' + (undoBusy[x.k] ? '&hellip;' : ask ? 'Sure?' : what) + '</button>') + '</div>';
+      }).join("") + '</div>' +
+      (logMore ? '<button class="btn btn-block" data-action="logMore" type="button"' + (logBusy === "more" ? ' disabled' : '') + '>' + (logBusy === "more" ? 'Loading&hellip;' : 'Load 50 more') + '</button>'
+        : '<div class="empty-note">' + (logRows.length ? 'That’s everything.' : 'Nothing has been logged yet.') + '</div>');
+  }
+
   function pollRev() {
     if (!BACKEND_URL || document.hidden || revBusy || revSupported === false || accessWaiting) return;
     revBusy = true;
@@ -6082,6 +6400,7 @@
       }
       if (revSupported !== true) { revSupported = true; PEOPLE_REFRESH_MS = PEOPLE_REFRESH_SAFETY_MS; }
       applyLostAlerts(d.lost || []);
+      if (changeLogOpen() && (d.rev !== logRev || Date.now() - logAt > 20000)) loadLog("new");
       if (typeof d.rev === "number") {
         if (liveRev === null) liveRev = d.rev;
         else if (d.rev !== liveRev && !backendBusy) quietRefresh().catch(function () {});
@@ -6089,7 +6408,7 @@
     }, function () { revBusy = false; });
   }
   setInterval(function () {
-    if (Date.now() - lastRevPoll >= (dashboardOpen() ? 3000 : REV_POLL_MS)) pollRev();
+    if (Date.now() - lastRevPoll >= (undoListOpen() ? 3000 : REV_POLL_MS)) pollRev();
   }, 2000);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) pollRev(); });
 
@@ -6161,6 +6480,8 @@
     notready: '<path d="M8 3l4 6 4-6"/><rect x="6" y="9" width="12" height="12" rx="1.6"/><path d="M10 13l4 4M14 13l-4 4"/>',
     lanyard: '<path d="M8 3l4 6 4-6"/><rect x="6" y="9" width="12" height="12" rx="1.6"/><path d="M9.5 15.2l1.8 1.8 3.2-3.6"/>',
     envelope: '<rect x="3" y="6" width="18" height="13" rx="1.6"/><path d="M3.5 7.5l8.5 6 8.5-6"/>',
+    lists: '<path d="M7 9V4h10v5"/><rect x="3.5" y="9" width="17" height="7.5" rx="1.3"/><path d="M7 13.5h10V20.5H7z"/><path d="M9.5 16h5M9.5 18.3h5"/>',
+    changelog: '<path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 4.5v4h4"/><path d="M12 8v4.3l3 1.7"/>',
     lanyardqr: '<path d="M4 8.5V6a2 2 0 0 1 2-2h2.5M15.5 4H18a2 2 0 0 1 2 2v2.5M20 15.5V18a2 2 0 0 1-2 2h-2.5M8.5 20H6a2 2 0 0 1-2-2v-2.5M7 12h10"/>',
     followups: '<path d="M6 21V4"/><path d="M6 4.5h11.5l-2.5 4 2.5 4H6"/>',
     airport: '<path d="M12 3c-.9 0-1.5 1-1.5 2.3V9L3 13.5V15l7.5-2v4.5L8.5 19v1.3L12 19.5l3.5.8V19l-2-1.5V13l7.5 2v-1.5L13.5 9V5.3C13.5 4 12.9 3 12 3z"/>',
@@ -6169,7 +6490,11 @@
     walkins: '<circle cx="13" cy="4.5" r="1.8"/><path d="M9 21l2.5-6-2-2.5L11 8l3 1 1.5 2.5L18 12.5"/><path d="M11 8L7.5 10 7 13M11.5 15l3 2 1 4"/>'
   };
   function otherIcon(k) { return '<span class="lookup-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + OTHER_ICONS[k] + '</svg></span>'; }
-  function setOtherPage(page) { view.otherPage = page; view.scanJob = null; view.pickupSearch = ""; view.followSearch = ""; pickupTyping = false; followTyping = false; render(); }
+  function setOtherPage(page) {
+    if (page === "changelog") openChangeLog();
+    if (page === "lists") openListPrinter();
+    view.otherPage = page; view.scanJob = null; view.pickupSearch = ""; view.followSearch = ""; pickupTyping = false; followTyping = false; render();
+  }
 
   function otherBack() {
     if (view.otherPage === "lanyardqr" && view.scanJob) { view.scanJob = null; view.lanyardScanId = null; view.lanyardLastDone = null; render(); return; }   // back to the two choices
@@ -7252,7 +7577,7 @@
   var previewAll = {};
   try { previewAll = JSON.parse(localStorage.getItem("qrPreviewAll") || "{}") || {}; } catch (e) { previewAll = {}; }
   var previewScroll = {};
-  function previewTab() { return view.printPage || "lanyards"; }
+  function previewTab() { return view.activeTab === "other" ? "lists" : view.printPage || "lanyards"; }
   function previewIsAll() { return !!previewAll[previewTab()]; }
   function setPreviewAll(on) {
     if (previewIsAll() === on) return;
@@ -7714,6 +8039,7 @@
 
   window.addEventListener("afterprint", function () {
     document.body.classList.remove("printing");
+    var land = document.getElementById("landscapePage"); if (land) land.remove();
     render();
   });
 
@@ -7937,15 +8263,29 @@
               '<span class="lookup-name">Walk-ins</span>' +
               '<span class="lookup-meta">' + walkinCountAll + ' signed up on the day</span>' +
             '</span></button>' +
+            '<button class="lookup-item has-avatar" data-action="otherPage" data-page="lists" type="button">' +
+              otherIcon("lists") + '<span class="lookup-text">' +
+              '<span class="lookup-name">List printer</span>' +
+              '<span class="lookup-meta">Paper lists of everyone, A to Z</span>' +
+            '</span></button>' +
+            '<button class="lookup-item has-avatar" data-action="otherPage" data-page="changelog" type="button">' +
+              otherIcon("changelog") + '<span class="lookup-text">' +
+              '<span class="lookup-name">Change log</span>' +
+              '<span class="lookup-meta">Everything that&rsquo;s been done, with undo</span>' +
+            '</span></button>' +
           '</div>';
         return;
       }
 
-      var pageTitle = view.otherPage === "notready" ? "No lanyard yet" : view.otherPage === "lanyardqr" ? (view.scanJob ? scanJob().title : "Quick scanner") : view.otherPage === "followups" ? "Follow-ups" : view.otherPage === "airport" ? "Airport pickup" : (view.otherPage === "dietary" ? "Dietary requirements" : (view.otherPage === "walkins" ? "Walk-ins" : "Team rosters"));
+      var pageTitle = view.otherPage === "lists" ? "List printer" : view.otherPage === "changelog" ? "Change log" : view.otherPage === "notready" ? "No lanyard yet" : view.otherPage === "lanyardqr" ? (view.scanJob ? scanJob().title : "Quick scanner") : view.otherPage === "followups" ? "Follow-ups" : view.otherPage === "airport" ? "Airport pickup" : (view.otherPage === "dietary" ? "Dietary requirements" : (view.otherPage === "walkins" ? "Walk-ins" : "Team rosters"));
       caption.textContent = "Tap Back to return to the other lists.";
 
       var body = "";
-      if (view.otherPage === "notready") {
+      if (view.otherPage === "changelog") {
+        body = changeLogHtml();
+      } else if (view.otherPage === "lists") {
+        body = listPrinterHtml();
+      } else if (view.otherPage === "notready") {
         var missing = lanyardMissing().sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); });
         var section = function (title, people) {
           return people.length ? '<div class="diet-head"><span>' + title + '</span><span class="diet-head-count mono">' + people.length + '</span></div>' +
@@ -7973,7 +8313,7 @@
         var fq = view.followSearch.trim().toLowerCase();
         var shown = flaggedAll.filter(function (r) {
           if (ft && !r.issues.some(function (it) { return it.type === ft; })) return false;
-          if (fq && (r.name + " " + (r.ward || "") + " " + r.id + " " + (r.phone || "") + " " + r.issues.map(function (it) { return it.note; }).join(" ")).toLowerCase().indexOf(fq) === -1) return false;
+          if (fq && (r.name + " " + (r.preferred || "") + " " + (r.ward || "") + " " + r.id + " " + (r.phone || "") + " " + r.issues.map(function (it) { return it.note; }).join(" ")).toLowerCase().indexOf(fq) === -1) return false;
           return true;
         }).sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); });
         var chip = function (t, label, n) {
@@ -8008,7 +8348,7 @@
         var allPickups = state.registrants.filter(function (r) { return r.needsPickup; });
         var pq = view.pickupSearch.trim().toLowerCase();
         var pickups = pq ? allPickups.filter(function (r) {
-          return (r.name + " " + (r.ward || "") + " " + r.id).toLowerCase().indexOf(pq) !== -1;
+          return (r.name + " " + (r.preferred || "") + " " + (r.ward || "") + " " + r.id).toLowerCase().indexOf(pq) !== -1;
         }) : allPickups;
         // One section per pickup time ("9am", "10am" ...); people with no time go last.
         var slotMap = {};
@@ -8183,6 +8523,7 @@
         var f = document.getElementById(fid);
         if (f) f.addEventListener("input", updateWalkinRange);
       });
+      if (view.otherPage === "lists") bindListPrinter();
       if (view.otherPage === "walkins") {
         bindWalkinQr();
         loadWaitingSelfies();
@@ -8200,7 +8541,7 @@
       var pterm = view.peopleSearch.trim().toLowerCase();
       var presults = state.registrants.filter(function (r) {
         if (!pterm) return true;
-        if (r.name.toLowerCase().indexOf(pterm) !== -1 ||
+        if ((r.name + " " + (r.preferred || "")).toLowerCase().indexOf(pterm) !== -1 ||   // a preferred name still finds them
           String(r.id).toLowerCase().indexOf(pterm) !== -1 ||
           (pterm === "walk-in" || pterm === "walkin") && r.walkin ||
           r.ward.toLowerCase().indexOf(pterm) !== -1 ||
@@ -8881,9 +9222,9 @@
         var pv = document.createElement("div");
         pv.id = "confirmModal";
         pv.className = "photo-viewer";
-        pv.setAttribute("data-action", "closePhoto");
         pv.innerHTML =
           '<div class="photo-viewer-inner" role="dialog" aria-modal="true" aria-label="' + esc(pr0.name) + '\u2019s photo">' +
+            '<div class="photo-viewer-bar"><button class="btn" data-action="closePhoto" type="button">&larr; Back</button></div>' +
             '<div class="photo-viewer-stage">' +
               '<img class="photo-viewer-img" src="' + esc(pr0.photoBig || pr0.photo) + '" alt="Photo of ' + esc(pr0.name) + '" referrerpolicy="no-referrer">' +
               '<div class="photo-viewer-loading"' + (pr0.photoBig ? ' hidden' : '') + '><span class="boot-spinner" aria-hidden="true"></span>Loading full size</div>' +
@@ -8891,7 +9232,7 @@
             '<div class="photo-viewer-caption">' +
               '<div class="photo-viewer-name">' + esc(pr0.name) + '</div>' +
               '<div class="photo-viewer-meta mono">' + esc(pr0.id) + (pr0.ward && pr0.ward !== "Walk-in" ? ' &middot; ' + esc(pr0.ward) : '') + '</div>' +
-              '<div class="photo-viewer-hint">Tap anywhere to close</div>' +
+              '<div class="photo-viewer-btns"><button class="btn" data-action="viewerRetake" type="button">Retake photo</button><button class="btn" data-action="viewerCrop" type="button">Crop photo</button></div>' +
             '</div>' +
           '</div>';
         shell.appendChild(pv);
@@ -9272,7 +9613,12 @@
       else if (action === "presetReset") selectPreset(pscopeOf(t), scopeOf(pscopeOf(t)).id);
       else if (action === "presetDelete") { view.confirm = { kind: "deletePreset", scope: pscopeOf(t) }; render(); }
       else if (action === "otherPage") setOtherPage(t.getAttribute("data-page"));
-      else if (action === "undoEvent") tapUndo(Number(t.getAttribute("data-s")));
+      else if (action === "listSort") { listPrefs.sort = t.getAttribute("data-sort"); saveListPrefs(); renderKeepingScroll(); }
+      else if (action === "listRetry") { openListPrinter(); renderKeepingScroll(); }
+      else if (action === "printLists") printLists();
+      else if (action === "logMore") { loadLog("more"); renderKeepingScroll(); }
+      else if (action === "logRetry") { openChangeLog(); render(); }
+      else if (action === "undoEvent") tapUndo(t.hasAttribute("data-key") ? t.getAttribute("data-key") : Number(t.getAttribute("data-s")));
       else if (action === "scanJob") { view.scanJob = t.getAttribute("data-job"); view.lanyardScanId = null; view.lanyardLastDone = null; render(); }
       else if (action === "lanyardScan") { view.lanyardScanId = null; openCamera("lanyard"); }
       else if (action === "lanyardYes") lanyardYes(t.getAttribute("data-id"));
@@ -9290,6 +9636,8 @@
       else if (action === "clearSelection") clearSelection();
       else if (action === "generatePrint") generateAndPrint();
       else if (action === "viewPhoto") { view.photoView = t.getAttribute("data-id"); render(); }
+      else if (action === "viewerRetake") { var vr = view.photoView; view.photoView = null; render(); retakePhoto(vr); }
+      else if (action === "viewerCrop") { var vc = view.photoView; view.photoView = null; render(); cropPhoto(vc); }
       else if (action === "closePhoto") { view.photoView = null; render(); }
       else if (action === "askResetPrinted") { view.confirm = { kind: "resetPrinted" }; render(); }
       else if (action === "askResetCheckins") { view.resetNote = ""; view.confirm = { kind: "resetCheckins" }; render(); }
@@ -9416,6 +9764,7 @@
   });
 
   document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && camOverlay) { closeCamOverlay(); return; }
     if (e.key === "Escape" && view.photoView) { view.photoView = null; render(); return; }
     if (e.key === "Escape" && view.filterOpen && !view.confirm) { view.filterOpen = false; render(); return; }
     if (e.target && e.target.id === "settingsUrlInput" && e.key === "Enter") connectBackend();

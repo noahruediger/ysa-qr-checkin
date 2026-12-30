@@ -229,7 +229,9 @@ function registerStaff_(body) {
   }
   appendRecord_(sh, row);
   clearStaffCache_();
-  return staffReply_(deviceId);
+  var reply = staffReply_(deviceId);
+  reply.isNew = true;   // for the Change log
+  return reply;
 }
 
 // After signing up: approved phones get the whole list, waiting ones only their own status.

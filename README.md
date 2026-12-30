@@ -7,7 +7,8 @@ A phone-first check-in app for the Brisbane YSA Convention (starts 31 Dec 2026, 
 - `apps-script/Code.gs` — the backend that connects the app to the Google Sheet
 - `register.html` — the page an attendee opens on their own phone when they have a lanyard but never filled in the form
 - `walkin.html` — the page a walk-in opens on their own phone to fill in their details for a blank card
-- `apps-script/Undo.gs` — Undo buttons on the Dashboard's Live activity list: saves what each action changed and puts it back, leaving alone anyone changed since
+- `apps-script/Undo.gs` — Undo buttons on the Dashboard's Live activity list and on Other → Change log: saves what each action changed (hidden columns on the `Log` tab) and puts it back, leaving alone anyone changed since
+- `apps-script/Lists.gs` — emergency contacts for Other → List printer
 - `apps-script/Walkin.gs`, `WalkinSelf.gs`, `Register.gs`, `Problems.gs`, `Staff.gs`, `Live.gs`, `Log.gs`, `Import.gs`, `Admin.gs` — walk-in sign-ups, on-the-day self-registration, problem reports, the staff access list, live updates and lost alerts, the audit log, importing from the registration form, and one-off admin tools (add them all next to Code.gs)
 - `CONVENTION-CHECKUP.md` — the to-do list before the convention
 
