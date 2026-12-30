@@ -1423,6 +1423,11 @@
   .el-wing { font-size: 8.5pt; padding-left: 1mm; }
   .el-flag { width: 27mm; flex: none; text-align: right; padding-right: 1mm; box-sizing: border-box; }
   .el-flag b { display: inline-block; background: #000; color: #fff; font-size: 7.6pt; line-height: 1; padding: 0.8mm 1.2mm; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .el-size { width: 26mm; flex: none; }
+  .el-many { width: 17mm; flex: none; text-align: center; }
+  .el-many .el-multi { display: inline-block; min-width: 5mm; font-size: 9.5pt; line-height: 1; padding: 0.5mm 0; border: 0.35mm solid #000; box-sizing: border-box; }
+  .el-colour { flex: 1; min-width: 0; padding-left: 4mm; overflow: hidden; font-size: 8.5pt; }
+  .el-head .el-colour { font-size: inherit; }
   .el-letter { background: #ddd; font-weight: 700; padding-left: 1.2mm; }
   .el-head { background: #000; color: #fff; font-weight: 700; font-size: 8.5pt; }
   .list-measure { position: absolute; left: -10000px; top: 0; visibility: hidden; }
@@ -1432,7 +1437,6 @@
   .list-preview .list-page:last-child { margin-bottom: 0; }
   .list-choice { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface); }
   .list-choice input { width: 20px; height: 20px; flex: none; }
-  .list-choice.is-soon { opacity: 0.55; }
   .walkin-sign-btn { margin: 10px 0; }
   .walkin-sign-preview { max-width: 420px; margin: 0 auto; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: #fff; }
   .walkin-sign-preview svg { display: block; width: 100%; height: auto; }
@@ -5203,14 +5207,17 @@
   }
 
   // ---------- Other > List printer ----------
-  // Paper lists, A4 landscape. LISTS: each can be switched on or off; the ones marked soon come once the
-  // master list's layout is settled, and use the same table.
+  // Paper lists, A4 landscape. LISTS: each can be switched on or off.
   var LISTS = [
     { key: "master", name: "Master list", sub: "Everyone in the app", title: "Master list", contacts: true, who: function () { return true; } },
     { key: "ella", name: "Ella\u2019s list", sub: "Name, room, not printed", title: "Ella\u2019s list", pages: ellaPages, who: function () { return true; } },
-    { key: "stjohns", name: "St John\u2019s", soon: true }, { key: "cromwell", name: "Cromwell", soon: true }, { key: "womens", name: "Women\u2019s", soon: true },
-    { key: "offsite", name: "Off-site", soon: true }, { key: "shirts", name: "Shirt orders", soon: true }
+    { key: "stjohns", name: "St John\u2019s", sub: "Same as Ella\u2019s list", title: "St John\u2019s", pages: ellaPages, who: function (r) { return livesAt(r, /john/i); } },
+    { key: "cromwell", name: "Cromwell", sub: "Same as Ella\u2019s list", title: "Cromwell", pages: ellaPages, who: function (r) { return livesAt(r, /cromwell/i); } },
+    { key: "womens", name: "Women\u2019s", sub: "Same as Ella\u2019s list", title: "Women\u2019s", pages: ellaPages, who: function (r) { return livesAt(r, /women/i); } },
+    { key: "offsite", name: "Off-site", sub: "Same as Ella\u2019s list", title: "Off-site", pages: ellaPages, who: function (r) { return !isOnsite(r); } },
+    { key: "shirts", name: "Shirt orders", sub: "Paid only", title: "Shirt orders", pages: shirtPages, who: function (r) { return hasShirtOrder(r) && /^y/i.test(sheetFact(r.shirtPaid).text); } }
   ];
+  function livesAt(r, college) { return isOnsite(r) && college.test(String(r.college || "")); }
   var listPrefs = { on: { master: true }, sort: "last" };
   try { listPrefs = Object.assign(listPrefs, JSON.parse(localStorage.getItem("qrListPrefs") || "{}")); } catch (e) { /* defaults */ }
   function saveListPrefs() { try { localStorage.setItem("qrListPrefs", JSON.stringify(listPrefs)); } catch (e) { /* this visit only */ } }
@@ -5301,33 +5308,49 @@
         '<div class="list-page-foot"><span>Brisbane YSA Convention. Private: has phone numbers and health details. Keep it with staff.</span><span>Printed ' + esc(when) + '</span></div></div>';
     });
   }
-  // Ella's list: one line each, last name A to Z, two columns read down then across.
-  function ellaPages(l) {
-    var PER = 34, letter = "", rows = [], missing = 0, byLast = function (r) { return (listLast(r) + " " + listFirst(r)).trim(); };
-    var people = state.registrants.filter(l.who).map(function (r) { return { r: r, k: byLast(r) || r.name }; }).sort(function (a, b) { return a.k.localeCompare(b.k, undefined, { sensitivity: "base" }) || String(a.r.id).localeCompare(String(b.r.id)); });
+  // One line each, last name A to Z, two columns read down then across. cols: [heading, class, cell].
+  function linePages(l, cols, summary, note) {
+    var PER = 34, letter = "", rows = [];
+    var people = state.registrants.filter(l.who).map(function (r) { return { r: r, k: (listLast(r) + " " + listFirst(r)).trim() || r.name }; }).sort(function (a, b) { return a.k.localeCompare(b.k, undefined, { sensitivity: "base" }) || String(a.r.id).localeCompare(String(b.r.id)); });
     people.forEach(function (p) {
-      var r = p.r, c = listLetter(p.k), name = [listLast(r), listFirst(r)].filter(Boolean).join(", ") || r.name, no = notPrintedYet(r);
+      var r = p.r, c = listLetter(p.k), name = [listLast(r), listFirst(r)].filter(Boolean).join(", ") || r.name;
       if (c !== letter) {
         letter = c;
         if (rows.length % PER === PER - 1) rows.push({ html: '<div class="el-row"></div>' });   // a letter never sits alone at the bottom
         rows.push({ html: '<div class="el-row el-letter">' + c + '</div>' });
       }
-      if (no) missing++;
-      var wing = String(r.block || "").trim();
-      var room = r.walkin ? "Walk-in" : !isOnsite(r) ? "Off-site" : hasRoom(r) ? "<b>" + esc(((r.college || "") + " " + r.room).trim()) + "</b>" + (wing ? ' <span class="el-wing">' + esc(wing) + '</span>' : "") : "<b>No room yet</b>";
-      rows.push({ k: name, html: '<div class="el-row"><span class="el-name' + (name.length > 23 ? ' is-long' : '') + '">' + esc(name) + '</span><span class="el-room">' + room + '</span><span class="el-flag">' + (no ? '<b>NOT PRINTED</b>' : '') + '</span></div>' });
+      rows.push({ k: name, html: '<div class="el-row"><span class="el-name' + (name.length > 23 ? ' is-long' : '') + '">' + esc(name) + '</span>' + cols.map(function (x) { return '<span class="' + x[1] + '">' + x[2](r) + '</span>'; }).join("") + '</div>' });
     });
-    var pages = [], when = listWhen();
+    var pages = [], when = listWhen(), extra = summary(people.map(function (p) { return p.r; }));
     for (var i = 0; i < rows.length; i += PER * 2) pages.push(rows.slice(i, i + PER * 2));
-    var head = '<div class="el-row el-head"><span class="el-name">Name</span><span class="el-room">Room</span><span class="el-flag">Lanyard</span></div>';
+    var head = '<div class="el-row el-head"><span class="el-name">Name</span>' + cols.map(function (x) { return '<span class="' + x[1] + '">' + x[0] + '</span>'; }).join("") + '</div>';
     return pages.map(function (pg, i) {
       var names = pg.filter(function (x) { return x.k; }), col = function (a) { return '<div class="el-col">' + (a.length ? head : '') + a.map(function (x) { return x.html; }).join("") + '</div>'; };
-      return '<div class="list-page"><div class="list-page-head"><span><b>' + esc(l.title) + '</b>' + esc(names[0].k) + ' &ndash; ' + esc(names[names.length - 1].k) + '</span><span>' + people.length + ' people &middot; ' + missing + ' not printed &middot; Page ' + (i + 1) + ' of ' + pages.length + '</span></div>' +
+      return '<div class="list-page"><div class="list-page-head"><span><b>' + esc(l.title) + '</b>' + esc(names[0].k) + ' &ndash; ' + esc(names[names.length - 1].k) + '</span><span>' + people.length + ' people &middot; ' + extra + ' &middot; Page ' + (i + 1) + ' of ' + pages.length + '</span></div>' +
         '<div class="el-cols">' + col(pg.slice(0, PER)) + col(pg.slice(PER)) + '</div>' +
-        '<div class="list-page-foot"><span>Brisbane YSA Convention. Private: shows where people are staying. Keep it with staff.</span><span>Printed ' + esc(when) + '</span></div></div>';
+        '<div class="list-page-foot"><span>Brisbane YSA Convention. ' + note + '</span><span>Printed ' + esc(when) + '</span></div></div>';
     });
   }
-  function listsOn() { return LISTS.filter(function (l) { return !l.soon && listPrefs.on[l.key]; }); }
+  // Ella's list, and the same thing for one college or the off-site people.
+  function ellaPages(l) {
+    return linePages(l, [
+      ["Room", "el-room", function (r) {
+        var wing = String(r.block || "").trim();
+        return r.walkin ? "Walk-in" : !isOnsite(r) ? "Off-site" : hasRoom(r) ? "<b>" + esc(((r.college || "") + " " + r.room).trim()) + "</b>" + (wing ? ' <span class="el-wing">' + esc(wing) + '</span>' : "") : "<b>No room yet</b>";
+      }],
+      ["Lanyard", "el-flag", function (r) { return notPrintedYet(r) ? "<b>NOT PRINTED</b>" : ""; }]
+    ], function (all) { return all.filter(notPrintedYet).length + " not printed"; }, "Private: shows where people are staying. Keep it with staff.");
+  }
+  // Shirts that are paid for: size, how many, colour, as the Sheet has them. "?" = no number in the Sheet.
+  function shirtPages(l) {
+    var count = function (r) { return parseInt(r.shirtsOrdered, 10) || 0; }, fact = function (v) { var f = sheetFact(v); return f.empty ? "?" : esc(f.text); };
+    return linePages(l, [
+      ["Size", "el-size", function (r) { return "<b>" + fact(r.shirtSize) + "</b>"; }],
+      ["How many", "el-many", function (r) { var n = count(r); return n > 1 ? '<b class="el-multi">' + n + "</b>" : n || "?"; }],
+      ["Colour", "el-colour", function (r) { return fact(String(r.shirtColour || "").replace(/\s+/g, " ")); }]
+    ], function (all) { return all.reduce(function (t, r) { return t + (count(r) || 1); }, 0) + " shirts"; }, "Paid shirt orders only. Keep it with staff.");
+  }
+  function listsOn() { return LISTS.filter(function (l) { return listPrefs.on[l.key]; }); }
   function listDoc() {   // every page of every list that's switched on; only worked out again when something changed
     var key = JSON.stringify([listPrefs, listExtra ? Object.keys(listExtra).length : 0, peopleSig(state.registrants), state.registrants.length]);
     if (!listDoc.kept || listDoc.kept.key !== key || listDoc.kept.extra !== listExtra) listDoc.kept = { key: key, extra: listExtra, pages: [].concat.apply([], listsOn().map(listPages)) };
@@ -5337,8 +5360,8 @@
     var on = listsOn(), withContacts = on.some(function (l) { return l.contacts; }), waiting = BACKEND_URL && withContacts && !listExtra && !listExtraErr, n = waiting || !on.length ? 0 : listDoc().length;
     return '<p class="screen-sub" style="margin:0">Turn on the lists you want, then print them all in one go. A4, landscape, black and white.</p>' +
       '<div class="lanyard-list">' + LISTS.map(function (l) {
-        return '<label class="list-choice' + (l.soon ? ' is-soon' : '') + '"><input type="checkbox" data-list="' + l.key + '"' + (l.soon ? ' disabled' : listPrefs.on[l.key] ? ' checked' : '') + '><span class="lookup-text"><span class="lookup-name">' + esc(l.name) + '</span><span class="lookup-meta">' +
-          (l.soon ? 'Coming next' : esc(l.sub) + ' &middot; ' + state.registrants.filter(l.who).length + ' people') + '</span></span></label>';
+        return '<label class="list-choice"><input type="checkbox" data-list="' + l.key + '"' + (listPrefs.on[l.key] ? ' checked' : '') + '><span class="lookup-text"><span class="lookup-name">' + esc(l.name) + '</span><span class="lookup-meta">' +
+          esc(l.sub) + ' &middot; ' + state.registrants.filter(l.who).length + ' people' + '</span></span></label>';
       }).join("") + '</div>' +
       (!withContacts ? '' : (on.length > 1 ? '<div class="lookup-meta">Master list order</div>' : '') + '<div class="tabs preview-toggle" role="group" aria-label="Sort the master list by">' + [["last", "Last name A&ndash;Z"], ["first", "First name A&ndash;Z"]].map(function (o) {
         return '<button class="tab-btn' + (listPrefs.sort === o[0] ? ' active' : '') + '" data-action="listSort" data-sort="' + o[0] + '" type="button" aria-pressed="' + (listPrefs.sort === o[0]) + '">' + o[1] + '</button>';
