@@ -1903,6 +1903,7 @@
   var ACCESS_KEY = "";
   try { ACCESS_KEY = localStorage.getItem("qrCheckinAccessKey") || ""; } catch (e) { /* none */ }
   try { BACKEND_URL = localStorage.getItem("qrCheckinBackendUrl") || ""; } catch (e) { /* private window etc — fine, just no persistence */ }
+  var helperPeople = [], helperRoles = {};   // see Helpers. Up here because people are looked up while the app is still starting.
   var backendBusy = false;
   var settingsUrlDraft = BACKEND_URL;
   var lastStatusText = "Not connected";
@@ -5231,7 +5232,6 @@
   // Helpers tab with IDs YSA-H001 onward and are kept apart from state.registrants, so counts, lists and
   // stickers never include them. byId() looks in both, so their page, printing and scanning just work.
   // helperRoles: attendees who are also helpers (their Tag, Key and room from that tab).
-  var helperPeople = [], helperRoles = {};
   function takeHelpers(data) {
     if (!data || !Array.isArray(data.helpers)) return;
     var prev = {};
