@@ -1423,6 +1423,9 @@
   .el-wing { font-size: 8.5pt; padding-left: 1mm; }
   .el-flag { width: 27mm; flex: none; text-align: right; padding-right: 1mm; box-sizing: border-box; }
   .el-flag b { display: inline-block; background: #000; color: #fff; font-size: 7.6pt; line-height: 1; padding: 0.8mm 1.2mm; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .el-tick { width: 3.8mm; height: 3.8mm; flex: none; margin: 0 1mm 0 1.2mm; box-sizing: border-box; border: 0.35mm solid #000; text-align: center; font-size: 8.5pt; line-height: 3.2mm; font-weight: 700; }
+  .el-head .el-tick { border-color: transparent; }
+  .has-tick .el-name { width: 47mm; }
   .el-size { width: 24mm; flex: none; }
   .el-many { width: 17mm; flex: none; text-align: center; }
   .el-many .el-multi { display: inline-block; min-width: 5mm; font-size: 9.5pt; line-height: 1; padding: 0.5mm 0; border: 0.35mm solid #000; box-sizing: border-box; }
@@ -5309,7 +5312,7 @@
     });
   }
   // One line each, last name A to Z, two columns read down then across. cols: [heading, class, cell].
-  function linePages(l, cols, summary, note) {
+  function linePages(l, cols, summary, note, tick) {   // tick: a box before each name, already ticked when tick(r) is true
     var PER = 34, letter = "", rows = [];
     var people = state.registrants.filter(l.who).map(function (r) { return { r: r, k: (listLast(r) + " " + listFirst(r)).trim() || r.name }; }).sort(function (a, b) { return a.k.localeCompare(b.k, undefined, { sensitivity: "base" }) || String(a.r.id).localeCompare(String(b.r.id)); });
     people.forEach(function (p) {
@@ -5319,11 +5322,11 @@
         if (rows.length % PER === PER - 1) rows.push({ html: '<div class="el-row"></div>' });   // a letter never sits alone at the bottom
         rows.push({ html: '<div class="el-row el-letter">' + c + '</div>' });
       }
-      rows.push({ k: name, html: '<div class="el-row"><span class="el-name' + (name.length > 23 ? ' is-long' : '') + '">' + esc(name) + '</span>' + cols.map(function (x) { return '<span class="' + x[1] + '">' + x[2](r) + '</span>'; }).join("") + '</div>' });
+      rows.push({ k: name, html: '<div class="el-row' + (tick ? ' has-tick' : '') + '">' + (tick ? '<span class="el-tick">' + (tick(r) ? '&#10003;' : '') + '</span>' : '') + '<span class="el-name' + (name.length > 23 ? ' is-long' : '') + '">' + esc(name) + '</span>' + cols.map(function (x) { return '<span class="' + x[1] + '">' + x[2](r) + '</span>'; }).join("") + '</div>' });
     });
     var pages = [], when = listWhen(), extra = summary(people.map(function (p) { return p.r; }));
     for (var i = 0; i < rows.length; i += PER * 2) pages.push(rows.slice(i, i + PER * 2));
-    var head = '<div class="el-row el-head"><span class="el-name">Name</span>' + cols.map(function (x) { return '<span class="' + x[1] + '">' + x[0] + '</span>'; }).join("") + '</div>';
+    var head = '<div class="el-row el-head' + (tick ? ' has-tick' : '') + '">' + (tick ? '<span class="el-tick"></span>' : '') + '<span class="el-name">Name</span>' + cols.map(function (x) { return '<span class="' + x[1] + '">' + x[0] + '</span>'; }).join("") + '</div>';
     return pages.map(function (pg, i) {
       var names = pg.filter(function (x) { return x.k; }), col = function (a) { return '<div class="el-col">' + (a.length ? head : '') + a.map(function (x) { return x.html; }).join("") + '</div>'; };
       return '<div class="list-page"><div class="list-page-head"><span><b>' + esc(l.title) + '</b>' + esc(names[0].k) + ' &ndash; ' + esc(names[names.length - 1].k) + '</span><span>' + people.length + ' people &middot; ' + extra + ' &middot; Page ' + (i + 1) + ' of ' + pages.length + '</span></div>' +
@@ -5348,7 +5351,7 @@
       ["Size", "el-size", function (r) { return "<b>" + fact(r.shirtSize) + "</b>"; }],
       ["How many", "el-many", function (r) { var n = count(r); return n > 1 ? '<b class="el-multi">' + n + "</b>" : n || "?"; }],
       ["Colour", "el-colour", function (r) { return fact(String(r.shirtColour || "").replace(/\s+/g, " ")); }]
-    ], function (all) { return all.reduce(function (t, r) { return t + (count(r) || 1); }, 0) + " shirts"; }, "Paid shirt orders only. Keep it with staff.");
+    ], function (all) { return all.reduce(function (t, r) { return t + (count(r) || 1); }, 0) + " shirts"; }, "Paid shirt orders only. Tick the box when they get their shirt. Keep it with staff.", function (r) { return r.shirtGiven; });
   }
   function listsOn() { return LISTS.filter(function (l) { return listPrefs.on[l.key]; }); }
   function listDoc() {   // every page of every list that's switched on; only worked out again when something changed
