@@ -2105,15 +2105,18 @@
   // only handles one write at a time anyway, so firing them all at once just makes them
   // queue up on Google's side and time out. The sync box counts down as each one lands.
   //
-  // Check-ins, ticks, lost flags, pickups, printed marks, photos, desk sign-up, undo
-  // and the admin resets are also written to localStorage. A failed save stays there
+  // Check-ins, ticks, lost flags, pickups, printed marks, photos, desk sign-up and undo are also
+  // written to localStorage. Adding a new person and the resets are not: sent again later, they could
+  // add someone twice or wipe real check-ins, so staff see the error and choose. A failed save stays there
   // and retries; the person screen shows an error. Walk-ins, problems and staff posts
   // stay memory-only (walk-in photos are large, and those screens already keep their own local copy).
   //
   // A request that never returns is cut off by trackedFetch's timeout, and a busy Sheet
   // answers "busy" (script lock), so neither can stall this pump.
   var WRITE_STORE = "qrCheckinWriteQueue";
-  var DURABLE_ACTIONS = { checkin: 1, uncheckin: 1, markTask: 1, markPickedUp: 1, setLost: 1, markPrinted: 1, clearReprint: 1, trashCard: 1, setQuickPrint: 1, markFobPrinted: 1, setPhoto: 1, addPerson: 1, staffRegister: 1, undo: 1, resetPrinted: 1, resetCheckins: 1, resetWalkins: 1 };
+  var DURABLE_ACTIONS = { checkin: 1, uncheckin: 1, markTask: 1, markPickedUp: 1, setLost: 1, markPrinted: 1, clearReprint: 1, trashCard: 1, setQuickPrint: 1, markFobPrinted: 1, setPhoto: 1, staffRegister: 1, undo: 1 };
+  // For these, a no from the Sheet is an answer to show, not something to send again.
+  var ASK_ONCE = { setPhoto: 1, staffRegister: 1, undo: 1 };
   var durableQueue = [];
   var memQueue = [];
   var writeBusy = false;
@@ -2185,9 +2188,10 @@
     }
     return false;
   }
-  function retryableError(msg) {
+  function retryableError(msg, action) {
     var s = String(msg || "");
     if (!s) return true;
+    if (ASK_ONCE[action]) return /^(busy|pending|unregistered)$|^(\w*Error|Exception)\b/i.test(s);
     if (/^Unknown (ID|task)\b/i.test(s)) return false;
     if (/^Missing expected column/i.test(s)) return false;
     if (/^Bad JSON/i.test(s)) return false;
@@ -2298,7 +2302,7 @@
     if (err) { retry = true; message = String(err && err.message ? err.message : err); }
     else if (!res || res.ok === false) {
       message = (res && res.error) || "Couldn’t save";
-      retry = retryableError(message);
+      retry = retryableError(message, job.payload && job.payload.action);
     }
     if (retry) {
       job.tries = (job.tries || 0) + 1;
@@ -4942,7 +4946,7 @@
         return;
       }
       if (res && res.error === "exists") d.dupe = { id: res.id, row: res.row, name: res.name, mode: mode };
-      else d.error = "Couldn’t add them — " + friendlyErr(res && res.error);
+      else d.error = res && res.error === "busy" ? "The Sheet is busy. Wait a moment, then try again." : "Couldn’t add them — " + friendlyErr(res && res.error);
       render();
     }).catch(function (err) { d.saving = false; d.error = "Couldn’t add them — " + friendlyErr(err) + " Check your connection and try again."; render(); });
   }
