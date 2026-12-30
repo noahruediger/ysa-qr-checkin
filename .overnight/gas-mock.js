@@ -138,6 +138,7 @@ function load(tabs, extraSpreadsheets, opts) {
     PropertiesService: { getScriptProperties: () => ({
       getProperty: k => { if (lockState.trace) lockState.trace.push({ kind: 'prop', cells: 1, locked: !!lockState.held, sheet: '' }); return (k in props ? props[k] : null); },
       setProperty: (k, v) => { if (lockState.trace) lockState.trace.push({ kind: 'prop', cells: 1, locked: !!lockState.held, sheet: '' }); props[k] = String(v); },
+      setProperties: o => { for (const k in o) { if (String(o[k]).length > 9000) throw new Error('Argument too large'); props[k] = String(o[k]); } },
       deleteProperty: k => { delete props[k]; }, getProperties: () => Object.assign({}, props)
     }) },
     CacheService: { getScriptCache: () => ({

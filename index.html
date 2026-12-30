@@ -877,6 +877,13 @@
   .live-dot.is-off { background: var(--critical); animation: none; }
   @keyframes liveDot { 0% { box-shadow: 0 0 0 0 rgba(56, 118, 29, .5); } 100% { box-shadow: 0 0 0 8px rgba(56, 118, 29, 0); } }
   .live-feed-list { display: flex; flex-direction: column; gap: 6px; max-height: 420px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .live-feed-row { display: flex; align-items: stretch; gap: 6px; flex: none; }
+  .live-feed-row .live-feed-item { flex: 1; min-width: 0; }
+  .live-feed-undo { flex: none; min-width: 66px; padding: 0 10px; font: inherit; font-size: 13px; font-weight: 600; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface); color: var(--accent-ink); cursor: pointer; }
+  .live-feed-undo:hover { border-color: var(--accent); }
+  .live-feed-undo.is-ask { background: var(--critical); border-color: var(--critical); color: #fff; }
+  .live-feed-undo:disabled { opacity: .6; cursor: default; }
+  .live-feed-row.is-undone .live-feed-line { text-decoration: line-through; color: var(--muted); }
   .live-feed-item { font: inherit; text-align: left; display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px;
     border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface); color: var(--ink); }
   button.live-feed-item { cursor: pointer; }
@@ -3874,6 +3881,7 @@
     closeQuickPrint();
     if (view.printPage === "stickers") view.printPage = null;
     view.regHere = null;
+    undoNote = null; undoAsk = null;
     view.activeTab = tabName;
     view.screen = "tab";
     if (tabName === "other") view.otherPage = null;
@@ -5880,9 +5888,10 @@
 
   function renderKeepingScroll() {
     var el = document.getElementById("screen");
-    var top = el ? el.scrollTop : 0;
+    var top = el ? el.scrollTop : 0, list = document.querySelector(".live-feed-list"), feedTop = list ? list.scrollTop : 0;
     render();
     if (el) el.scrollTop = top;
+    if (feedTop && (list = document.querySelector(".live-feed-list"))) list.scrollTop = feedTop;   // the activity list scrolls by itself
   }
 
   // Light refresh everywhere so lost flags, check-ins and new people show up
@@ -5973,6 +5982,7 @@
   function feedIcon(ev) {
     var a = ev.a, d = String(ev.d || "");
     if (a === "setLost" || a === "toggleLost") return /lost/i.test(d) ? ["&#128680;", "is-lost"] : ["&#10003;", "is-good"];
+    if (a === "undo") return ["&#8617;", "is-undo"];
     if (a === "uncheckin" || /undone|untick|reset/i.test(d)) return ["&#8617;", "is-undo"];
     if (a === "checkin" || /now checked in/i.test(d)) return ["&#10003;", "is-good"];
     if (a === "markTask" && /lanyard/i.test(d)) return ["&#127991;", "is-task"];
@@ -5982,6 +5992,40 @@
     if (a === "markPrinted") return ["&#128424;", "is-undo"];
     return ["&bull;", "is-undo"];
   }
+  // ---------- undo from the list (Undo.gs) ----------
+  var undoAsk = null, undoAskTimer = null, undoBusy = {}, undoNote = null;   // event numbers; note: { ok, text }
+  // An event that was undone, unless that undo was itself undone.
+  function undoneEvents() {
+    var gone = {};
+    liveFeed.forEach(function (ev) { if (ev.a === "undo" && !gone[ev.s]) gone[ev.of] = true; });   // newest first
+    return gone;
+  }
+  // u = the Sheet saved what changed. Printing and walk-ins can be undone without it.
+  function canUndo(ev) { return !!ev.u || ev.a === "markPrinted" || ev.a === "registerWalkin"; }
+  function tapUndo(s) {
+    var ev = liveFeed.filter(function (x) { return x.s === s; })[0];
+    if (!ev || undoBusy[s]) return;
+    clearTimeout(undoAskTimer);
+    if (undoAsk !== s) {   // first tap asks, second tap does it
+      undoAsk = s; undoNote = null;
+      undoAskTimer = setTimeout(function () { undoAsk = null; if (dashboardOpen()) renderKeepingScroll(); }, 5000);
+      renderKeepingScroll();
+      return;
+    }
+    undoAsk = null; undoBusy[s] = true;
+    renderKeepingScroll();
+    var finish = function (ok, text) {
+      delete undoBusy[s];
+      undoNote = { ok: ok, text: text };
+      if (dashboardOpen()) renderKeepingScroll();
+      pollRev();
+      if (ok) quietRefresh().catch(function () { /* the next poll picks it up */ });
+    };
+    apiPost({ action: "undo", event: s }).then(function (res) {
+      if (!res || !res.ok) { finish(false, "Couldn’t undo that. " + (/unknown action/i.test(String(res && res.error)) ? "The Sheet’s Apps Script needs updating." : friendlyErr(res && res.error))); return; }
+      finish(true, "Undone for " + (res.registrant ? String(res.registrant.name).trim() : res.done + (res.done === 1 ? " person" : " people")) + "." + (res.skipped ? " " + res.skipped + (res.skipped === 1 ? " was" : " were") + " changed again since, so left alone." : ""));
+    }, function (err) { finish(false, "Couldn’t reach the Sheet, so check the list before trying again. " + friendlyErr(err)); });
+  }
   function liveFeedHtml() {
     var body;
     if (!BACKEND_URL) body = '<div class="empty-note">Connect this device to the Sheet (Settings) to see changes as they happen.</div>';
@@ -5989,13 +6033,13 @@
     else if (feedSeq === null) body = '<div class="empty-note">Loading recent activity&hellip;</div>';
     else if (!liveFeed.length) body = '<div class="empty-note">Nothing yet. Check-ins and ticks from every phone will appear here as they happen.</div>';
     else {
-      var now = Date.now();
+      var now = Date.now(), gone = undoneEvents();
       body = '<div class="live-feed-list">' + liveFeed.map(function (ev) {
         var ic = feedIcon(ev);
         var age = ev.arrived ? now - ev.arrived : 99999;
         var fresh = age < 8000;
         var who = ev.n || ev.id || "";
-        var meta = [ev.tm ? (/^team\b/i.test(ev.tm) ? esc(ev.tm) : "Team " + esc(ev.tm)) : "", ev.by ? "by " + esc(ev.by) : "", esc(feedTime(ev))].filter(Boolean).join(" &middot; ");
+        var meta = [ev.tm ? (/^team\b/i.test(ev.tm) ? esc(ev.tm) : "Team " + esc(ev.tm)) : "", ev.by ? "by " + esc(ev.by) : "", esc(feedTime(ev)), gone[ev.s] ? "undone" : ""].filter(Boolean).join(" &middot; ");
         var inner =
           '<span class="live-feed-icon ' + ic[1] + '" aria-hidden="true">' + ic[0] + '</span>' +
           '<span class="live-feed-text">' +
@@ -6004,14 +6048,19 @@
           '</span>';
         var cls = 'live-feed-item' + (fresh ? ' is-new' : '');
         var style = fresh ? ' style="animation-delay:-' + age + 'ms"' : '';
-        return ev.id
+        var item = ev.id
           ? '<button class="' + cls + '"' + style + ' data-action="scan" data-id="' + esc(ev.id) + '" type="button">' + inner + '</button>'
           : '<div class="' + cls + '"' + style + '>' + inner + '</div>';
+        var ask = undoAsk === ev.s, what = ev.a === "undo" ? "Redo" : "Undo";
+        return '<div class="live-feed-row' + (gone[ev.s] ? ' is-undone' : '') + '">' + item +
+          (gone[ev.s] || !canUndo(ev) ? '' : '<button class="live-feed-undo' + (ask ? ' is-ask' : '') + '" data-action="undoEvent" data-s="' + ev.s + '" type="button"' + (undoBusy[ev.s] ? ' disabled' : '') +
+            ' aria-label="' + esc(what + ": " + (who ? who + ", " : "") + (ev.d || "")) + '">' + (undoBusy[ev.s] ? '&hellip;' : ask ? 'Sure?' : what) + '</button>') + '</div>';
       }).join("") + '</div>';
     }
     return '<div class="card live-feed">' +
       '<div class="live-feed-head"><span><span class="live-dot' + (sheetReachable === false ? ' is-off' : '') + '" aria-hidden="true"></span>Live activity</span>' +
         '<span class="live-feed-sub">' + (sheetReachable === false ? 'paused: offline' : 'updates every few seconds') + '</span></div>' +
+      (undoNote ? '<div class="' + (undoNote.ok ? 'toast' : 'field-error') + '" role="status">' + esc(undoNote.text) + '</div>' : '') +
       body + '</div>';
   }
 
@@ -9223,6 +9272,7 @@
       else if (action === "presetReset") selectPreset(pscopeOf(t), scopeOf(pscopeOf(t)).id);
       else if (action === "presetDelete") { view.confirm = { kind: "deletePreset", scope: pscopeOf(t) }; render(); }
       else if (action === "otherPage") setOtherPage(t.getAttribute("data-page"));
+      else if (action === "undoEvent") tapUndo(Number(t.getAttribute("data-s")));
       else if (action === "scanJob") { view.scanJob = t.getAttribute("data-job"); view.lanyardScanId = null; view.lanyardLastDone = null; render(); }
       else if (action === "lanyardScan") { view.lanyardScanId = null; openCamera("lanyard"); }
       else if (action === "lanyardYes") lanyardYes(t.getAttribute("data-id"));

@@ -554,6 +554,7 @@ function commitWrite_(body, out) {
     bumpRev_(body, out);      // Live.gs
     logAction_(body, out);    // Log.gs
   }
+  if (out) delete out._undo;
   return out;
 }
 
@@ -766,10 +767,12 @@ function postOneRow_(body) {
       if (rowNum === -1) return { ok: false, error: 'Unknown ID: ' + body.id };
       row = sh.getRange(rowNum, 1, 1, width).getValues()[0];
     }
+    var before = row.slice();
     var applied = applyOneRow_(sh, map, rowNum, row, body);
     if (!applied.ok) return applied;
+    var undo = undoRowChange_(wantId, map, before, row);   // Undo.gs
     flushDirty_(sh, rowNum, row, map);
-    var result = { ok: true, registrant: rowToRegistrant_(row, map) };
+    var result = { ok: true, registrant: rowToRegistrant_(row, map), _undo: undo };
     if (applied.already !== undefined) result.already = applied.already;
     if (applied.justCheckedIn !== undefined) result.justCheckedIn = applied.justCheckedIn;
     return result;
@@ -782,7 +785,7 @@ function postOneRow_(body) {
 // Printing and the two resets touch many rows. Read only the columns they change,
 // and keep that read inside the lock so two phones can't overwrite each other.
 function postBulk_(body) {
-  var out = withSheetLock_(function () {
+  var run = function () {
     ensureColumns_();
     var sh = getSheet_(SHEET_REGISTRANTS);
     var map = headerMap_(sh);
@@ -917,7 +920,8 @@ function postBulk_(body) {
     }
 
     return { ok: false, error: 'Unknown action: ' + action };
-  });
+  };
+  var out = withSheetLock_(function () { return undoWatchBulk_(body.action, run); });   // Undo.gs
   return commitWrite_(body, out);
 }
 
@@ -935,6 +939,7 @@ function handlePost_(body) {
     var addedP = withSheetLock_(function () { return addPerson_(body); });   // Signup.gs
     return commitWrite_(body, addedP);
   }
+  if (action === 'undo') return commitWrite_(body, withSheetLock_(function () { return undoAction_(body); }));   // Undo.gs
   if (action === 'walkinClear') return withSheetLock_(function () { return walkinClear_(body); });   // WalkinSelf.gs
   if (action === 'registerWalkin') {
     var walked = withSheetLock_(function () {

@@ -15,7 +15,7 @@
 var REV_ACTIONS = {
   checkin: 1, uncheckin: 1, setLost: 1, toggleLost: 1, markPrinted: 1,
   markPickedUp: 1, markTask: 1, resetPrinted: 1, resetCheckins: 1, registerWalkin: 1, resetWalkins: 1,
-  regSubmit: 1, clearReprint: 1, trashCard: 1, setQuickPrint: 1, markFobPrinted: 1, setPhoto: 1, addPerson: 1, staffRegister: 1
+  regSubmit: 1, clearReprint: 1, trashCard: 1, setQuickPrint: 1, markFobPrinted: 1, setPhoto: 1, addPerson: 1, staffRegister: 1, undo: 1
 };
 
 var LOST_PROP = 'lostPeople';   // JSON { "YSA-0001": { name, team, at, by } }
@@ -31,7 +31,7 @@ function bumpRev_(body, out) {
   var rev = (parseInt(props.getProperty(REV_PROP), 10) || 0) + 1;
   props.setProperty(REV_PROP, String(rev));
   if (body && out) addFeedEvent_(body, out);
-  if (body && (body.action === 'setLost' || body.action === 'toggleLost') && out && out.registrant) {
+  if (body && (body.action === 'setLost' || body.action === 'toggleLost' || body.action === 'undo') && out && out.registrant) {
     var lost = readLostMap_();
     var r = out.registrant;
     if (r.lost) lost[r.id] = { name: r.name, team: r.team || '', at: r.lostAt || '', by: r.lostBy || '' };
@@ -80,6 +80,7 @@ function readFeed_() {
 
 function feedDetail_(body, r, out) {
   var a = body.action, on = isTrue_(body.value);
+  if (a === 'undo') return String(out.detail || 'Undone').slice(0, 160);   // Undo.gs
   if (a === 'checkin') return 'Checked in';
   if (a === 'uncheckin') return 'Check-in undone';
   if (a === 'setLost' || a === 'toggleLost') return r && r.lost ? 'Reported LOST' : 'Found';
@@ -129,14 +130,19 @@ function addFeedEvent_(body, out) {
     var feed = readFeed_();
     var last = feed.items.length ? feed.items[feed.items.length - 1] : null;
     // A phone retrying the same save shouldn't show up twice.
-    if (last && last.a === ev.a && last.id === ev.id && last.d === ev.d && ev.t - last.t < 120000) return;
+    // (If it changed something it isn't a retry: e.g. two people's cards printed one after the other.)
+    if (!(out._undo && out._undo.length) && last && last.a === ev.a && last.id === ev.id && last.d === ev.d && ev.t - last.t < 120000) return;
     feed.seq += 1;
     ev.s = feed.seq;
+    if (out.of) ev.of = out.of;   // the event this one undid
+    var undoKey = saveUndo_(out._undo);   // Undo.gs
+    if (undoKey) ev.u = undoKey;
     feed.items.push(ev);
-    if (feed.items.length > FEED_MAX) feed.items = feed.items.slice(-FEED_MAX);
+    var dropped = feed.items.length > FEED_MAX ? feed.items.splice(0, feed.items.length - FEED_MAX) : [];
     var json = JSON.stringify(feed);
-    while (json.length > 8500 && feed.items.length > 5) { feed.items.shift(); json = JSON.stringify(feed); }
+    while (json.length > 8500 && feed.items.length > 5) { dropped.push(feed.items.shift()); json = JSON.stringify(feed); }
     PropertiesService.getScriptProperties().setProperty(FEED_PROP, json);
+    if (dropped.length || feed.seq % 50 === 0) dropUndo_(dropped, feed);
   } catch (err) { /* the change itself already worked */ }
 }
 

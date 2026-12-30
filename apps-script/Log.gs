@@ -34,7 +34,7 @@ var LOG_LABELS = {
   markTask: 'Check-in list', resetPrinted: 'Reset printing', resetCheckins: 'Reset check-in data', registerWalkin: 'Walk-in signed up',
   resetWalkins: 'Reset scanned walk-ins',
   regSubmit: 'Self-registered', clearReprint: 'Reprint done', trashCard: 'Card trashed',
-  setQuickPrint: 'Quick print list', markFobPrinted: 'Fob labels printed', setPhoto: 'Photo retaken', addPerson: 'Person added at desk', staffRegister: 'Signed up by staff'
+  setQuickPrint: 'Quick print list', markFobPrinted: 'Fob labels printed', setPhoto: 'Photo retaken', addPerson: 'Person added at desk', staffRegister: 'Signed up by staff', undo: 'Undo'
 };
 
 var LOG_PREP_ = { printed: 'QR printed', qr: 'QR attached', fob: 'Fob attached', fobprinted: 'Fob label printed', foblabel: 'Fob labelled' };
@@ -56,6 +56,7 @@ function logAction_(body, out) {
     else if (a === 'resetWalkins') detail = (out.deleted || 0) + ' walk-in row' + ((out.deleted || 0) === 1 ? '' : 's') + ' deleted, ' + (out.photosTrashed || 0) + ' photo' + ((out.photosTrashed || 0) === 1 ? '' : 's') + ' trashed';
     else if (a === 'regSubmit') detail = 'On-the-day registration';
     else if (a === 'clearReprint') detail = 'Reprint marked done';
+    else if (a === 'undo') detail = String(out.detail || '');
     else if (a === 'trashCard') detail = 'Back to not printed and not attached';
     var ids = a === 'markPrinted' || a === 'resetCheckins' ? '' : String(body.id || (r && r.id) || '');
     appendRecord_(logSheet_(), [
