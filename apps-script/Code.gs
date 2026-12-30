@@ -559,8 +559,7 @@ function withSheetLock_(fn) {
 
 function commitWrite_(body, out) {
   if (out && out.ok && typeof REV_ACTIONS !== 'undefined' && REV_ACTIONS[body.action]) {
-    // Sheet write lock is already released. bumpRev_ takes a short lock of its own
-    // so two phones cannot write the same change counter.
+    // Outside the lock on purpose: holding it here made check-in several times slower with six phones.
     out._key = newLogKey_();              // Log.gs
     out._data = packUndo_(out._undo);     // Undo.gs
     bumpRev_(body, out);      // Live.gs
