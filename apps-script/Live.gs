@@ -25,18 +25,28 @@ function getRevNumber_() {
   return parseInt(PropertiesService.getScriptProperties().getProperty(REV_PROP), 10) || 0;
 }
 
-// Called after a successful app write (inside the script lock) and from onEdit.
+// Called after a successful app write (after the sheet write lock is released) and from onEdit.
+// A short script lock around the counter and lost map stops two phones writing the same rev
+// or dropping a lost flag when they finish together.
 function bumpRev_(body, out) {
-  var props = PropertiesService.getScriptProperties();
-  var rev = (parseInt(props.getProperty(REV_PROP), 10) || 0) + 1;
-  props.setProperty(REV_PROP, String(rev));
-  if (body && out) addFeedEvent_(body, out);
-  if (body && (body.action === 'setLost' || body.action === 'toggleLost' || body.action === 'undo') && out && out.registrant) {
-    var lost = readLostMap_();
-    var r = out.registrant;
-    if (r.lost) lost[r.id] = { name: r.name, team: r.team || '', at: r.lostAt || '', by: r.lostBy || '' };
-    else delete lost[r.id];
-    writeLostMap_(lost);
+  var lock = LockService.getScriptLock();
+  var locked = false;
+  try { locked = lock.tryLock(10000); } catch (lockErr) { locked = false; }
+  var rev = 0;
+  try {
+    var props = PropertiesService.getScriptProperties();
+    rev = (parseInt(props.getProperty(REV_PROP), 10) || 0) + 1;
+    props.setProperty(REV_PROP, String(rev));
+    if (body && out) addFeedEvent_(body, out);
+    if (body && (body.action === 'setLost' || body.action === 'toggleLost' || body.action === 'undo') && out && out.registrant) {
+      var lost = readLostMap_();
+      var r = out.registrant;
+      if (r.lost) lost[r.id] = { name: r.name, team: r.team || '', at: r.lostAt || '', by: r.lostBy || '' };
+      else delete lost[r.id];
+      writeLostMap_(lost);
+    }
+  } finally {
+    if (locked) try { lock.releaseLock(); } catch (relErr) { /* write already saved */ }
   }
   return rev;
 }

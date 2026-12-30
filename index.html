@@ -327,6 +327,10 @@
   .people-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
   .people-toolbar { display: flex; gap: 8px; align-items: stretch; width: 100%; max-width: 720px; }
   .people-toolbar #peopleSearch { flex: 1 1 auto !important; width: auto; min-width: 0; max-width: none !important; }
+  @media (max-width: 520px) {
+    .people-toolbar { flex-wrap: wrap; }
+    .people-toolbar #peopleSearch { flex: 1 1 100% !important; }
+  }
   .filter-btn { display: inline-flex; align-items: center; gap: 6px; flex: none; }
   .filter-btn.is-on { border-color: var(--accent); color: var(--accent-ink); background: var(--accent-tint); }
   .filter-btn-count { background: var(--accent); color: #fff; border-radius: 999px; font-size: 11px; padding: 1px 7px; font-weight: 700; }
@@ -1207,6 +1211,7 @@
   /* ---------- Person page columns (phone: one column, laptop: two) ---------- */
   .person-layout { display: flex; flex-direction: column; gap: 14px; }
   .person-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .person-lost { display: flex; flex-direction: column; gap: 10px; }
 
   /* ---------- Tablet: use the whole screen, keep the bottom tab bar ---------- */
   @media (min-width: 521px) and (max-width: 979px) {
@@ -1282,6 +1287,7 @@
     /* Person: two columns */
     .person-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
     .person-col-a { position: sticky; top: 0; }
+    .person-layout .person-lost { grid-column: 1 / -1; }
 
     /* Camera / manual entry: keep the video a sensible size */
     .screen-camera { max-width: 720px; margin: 0 auto; width: 100%; }
@@ -1966,8 +1972,13 @@
     return fetch(url, opts).then(function (r) {
       if (timer) clearTimeout(timer);
       lastSheetContact = Date.now();
-      markReachable(true);
-      return r.json();
+      return r.json().then(function (data) {
+        markReachable(true);
+        return data;
+      }, function (parseErr) {
+        markReachable(false);
+        throw parseErr;
+      });
     }, function (err) {
       if (timer) clearTimeout(timer);
       markReachable(false);
@@ -2076,15 +2087,15 @@
   // only handles one write at a time anyway, so firing them all at once just makes them
   // queue up on Google's side and time out. The sync box counts down as each one lands.
   //
-  // Check-ins, ticks, lost flags, pickups and "printed" marks are also written
-  // to localStorage. A failed save stays there and retries; the person screen shows an error.
-  // Walk-ins, problems and staff posts stay memory-only (walk-in photos are large, and those
-  // screens already keep their own local copy).
+  // Check-ins, ticks, lost flags, pickups, printed marks, photos, desk sign-up, undo
+  // and the admin resets are also written to localStorage. A failed save stays there
+  // and retries; the person screen shows an error. Walk-ins, problems and staff posts
+  // stay memory-only (walk-in photos are large, and those screens already keep their own local copy).
   //
   // A request that never returns is cut off by trackedFetch's timeout, and a busy Sheet
   // answers "busy" (script lock), so neither can stall this pump.
   var WRITE_STORE = "qrCheckinWriteQueue";
-  var DURABLE_ACTIONS = { checkin: 1, uncheckin: 1, markTask: 1, markPickedUp: 1, setLost: 1, markPrinted: 1, clearReprint: 1, trashCard: 1, setQuickPrint: 1, markFobPrinted: 1 };
+  var DURABLE_ACTIONS = { checkin: 1, uncheckin: 1, markTask: 1, markPickedUp: 1, setLost: 1, markPrinted: 1, clearReprint: 1, trashCard: 1, setQuickPrint: 1, markFobPrinted: 1, setPhoto: 1, addPerson: 1, staffRegister: 1, undo: 1, resetPrinted: 1, resetCheckins: 1, resetWalkins: 1 };
   var durableQueue = [];
   var memQueue = [];
   var writeBusy = false;
@@ -2847,6 +2858,10 @@
       if ((p.ids || []).indexOf(r.id) !== -1) r.fobPrinted = true;
     } else if (p.action === "setQuickPrint") {
       if (p.id === r.id) r.quickPrint = p.value ? "waiting" : null;
+    } else if (p.action === "clearReprint") {
+      if (p.id === r.id) r.needsReprint = false;
+    } else if (p.action === "setPhoto") {
+      if (p.id === r.id && p.photo) r.photo = p.photo;
     }
   }
   function overlayPending(r) {
@@ -3579,6 +3594,7 @@
       regHere: null,          // draft of the registration form when staff fill it in
       photoNote: null,        // { id, text, busy } under the person card after retaking a photo
       peopleLimit: 200, peopleLimitKey: "",
+      printLimit: 200, printLimitKey: "",
       printToast: "",
       printBusy: false,
       printBatchCount: 200,   // duplex layout: how many selected people go in one PDF
@@ -7873,11 +7889,23 @@
     markPrintedThen(c.ids);
   }
 
+  // One-person reprint: existing holder one-sided layout. Does not mark printed
+  // and does not clear Needs reprint — Mark reprint done stays until someone taps it.
   function reprintOne(id) {
     var r = byId(state.registrants, id);
-    if (!r) return;
-    view.selected = new Set([id]);
-    generateAndPrint();
+    var preset = findPreset("holder1");
+    if (!r || !preset || view.printBusy) return;
+    var st = presetSettings(preset);
+    view.printBusy = true;
+    view.printToast = "Loading photos\u2026";
+    render();
+    loadBatchPhotos([id], st, function () {
+      view.printBusy = false;
+      view.printToast = "";
+      renderPrintCards([id], st);
+      document.body.classList.add("printing");
+      whenPrintPhotosReady(function () { window.print(); });
+    });
   }
 
   function markReprintDone(id) {
@@ -8155,7 +8183,7 @@
                 avatarHtml(r) +
                 '<span class="lookup-text">' +
                   '<span class="lookup-name">' + esc(r.name) + '</span>' +
-                  '<span class="lookup-meta">' + esc(r.ward) + ' &middot; reported ' + esc(r.lostAt) + '</span>' +
+                  '<span class="lookup-meta">' + esc(r.ward) + (r.lostAt ? ' &middot; reported ' + esc(r.lostAt) : '') + '</span>' +
                 '</span>' +
               '</button>' +
               '<button class="btn btn-sm" data-action="toggleLost" data-id="' + r.id + '" type="button">Found</button>' +
@@ -8610,7 +8638,7 @@
             '<div class="screen-head-row"><h2 class="screen-title">People</h2>' +
               '<span class="people-total" id="peopleTotal">' + ((pterm || nFilters) ? fmtNum(presults.length) + ' of ' + fmtNum(state.registrants.length) : fmtNum(presults.length)) + ' people</span></div>' +
             '<div class="people-toolbar">' +
-              '<input class="text-input" id="peopleSearch" type="search" inputmode="search" placeholder="Name, ward, stake, phone or email" value="' + esc(view.peopleSearch) + '">' +
+              '<input class="text-input" id="peopleSearch" type="search" inputmode="search" placeholder="Name, phone or email" value="' + esc(view.peopleSearch) + '">' +
               peopleViewSwitchHtml() +
               '<button class="btn filter-btn' + (view.filterOpen || nFilters ? ' is-on' : '') + '" data-action="toggleFilterPanel" type="button" aria-expanded="' + !!view.filterOpen + '">' +
                 '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18"/><path d="M7 12h10"/><path d="M10 19h4"/></svg>' +
@@ -8626,8 +8654,6 @@
 
       var peopleInput = document.getElementById("peopleSearch");
       if (peopleInput) {
-        peopleInput.focus();
-        var pv = peopleInput.value; peopleInput.setSelectionRange(pv.length, pv.length);
         peopleInput.addEventListener("input", function () { setPeopleSearch(peopleInput.value); });
       }
       return;
@@ -8645,21 +8671,27 @@
         if (printList === "reprint" && !r.needsReprint) return false;
         if (printList === "unprinted" && r.qrPrinted) return false;
         if (!term) return true;
-        return r.name.toLowerCase().indexOf(term) !== -1 || r.ward.toLowerCase().indexOf(term) !== -1;
+        return r.name.toLowerCase().indexOf(term) !== -1 || r.ward.toLowerCase().indexOf(term) !== -1 || String(r.id || "").toLowerCase().indexOf(term) !== -1;
       });
 
+      var printLimitKey = printList + "|" + term;
+      if (view.printLimitKey !== printLimitKey) { view.printLimitKey = printLimitKey; view.printLimit = PEOPLE_STEP; }
+      var shownPrint = list.slice(0, view.printLimit);
+      var printLeft = list.length - shownPrint.length;
       var rows = list.length
-        ? list.map(function (r) {
+        ? shownPrint.map(function (r) {
             var printedPill = r.qrPrinted
               ? '<span class="pill pill-success pill-sm">Printed</span>'
               : '<span class="pill pill-neutral pill-sm">Not printed</span>';
             var reprintPill = r.needsReprint ? '<span class="pill pill-warning pill-sm">Reprint</span>' : '';
             return '<label class="print-row">' +
               '<input type="checkbox" data-action="toggleSelect" data-id="' + r.id + '"' + (view.selected.has(r.id) ? " checked" : "") + '>' +
-              '<span class="print-row-text"><span class="print-row-name">' + esc(r.name) + '</span><span class="print-row-ward">' + esc(r.ward) + '</span></span>' +
+              '<span class="print-row-text"><span class="print-row-name">' + esc(r.name) + '</span><span class="print-row-ward">' + esc(r.ward) + ' &middot; ' + esc(r.id) + '</span></span>' +
               reprintPill + printedPill +
             '</label>';
-          }).join("")
+          }).join("") + (printLeft > 0
+            ? '<button class="btn btn-block" data-action="loadMorePrint" type="button" style="margin-top:8px">Load ' + Math.min(PEOPLE_STEP, printLeft) + ' more <span style="color:var(--muted)">(showing ' + fmtNum(shownPrint.length) + ' of ' + fmtNum(list.length) + ')</span></button>'
+            : '')
         : '<div class="empty-note">' + (printList === "reprint" && !term
             ? "Nobody needs a lanyard reprint."
             : "No registrants match" + (term ? " &ldquo;" + esc(view.printSearch) + "&rdquo;" : " this filter") + ".") + '</div>';
@@ -8692,7 +8724,7 @@
             '<button class="btn btn-sm' + (printList === "reprint" ? " is-on" : "") + '" data-action="printList" data-list="reprint" type="button">Needs reprint (' + reprintCount + ')</button>' +
             '<button class="btn btn-sm' + (printList === "unprinted" ? " is-on" : "") + '" data-action="printList" data-list="unprinted" type="button">Not printed (' + unprintedCount + ')</button>' +
           '</div>' +
-          '<input class="text-input" id="printSearch" type="text" placeholder="Search by name or ward" value="' + esc(view.printSearch) + '">' +
+          '<input class="text-input" id="printSearch" type="text" placeholder="Search by name, ward or QR ID" value="' + esc(view.printSearch) + '">' +
           '<div class="print-summary">' +
             '<span>' + (printList === "reprint" ? reprintCount + " need a reprint" : unprintedCount + " not yet printed") + '</span>' +
             (printList === "reprint"
@@ -9002,7 +9034,7 @@
       var lostBtn = r.lost
         ? '<button class="btn" data-action="toggleLost" data-id="' + r.id + '" type="button">Mark as found</button>'
         : '<button class="btn btn-danger" data-action="toggleLost" data-id="' + r.id + '" type="button">&#128680; Mark as lost</button>';
-      var lostSection = (r.lost ? '<div class="alert-lost">&#128680; Reported lost at ' + esc(r.lostAt) + (r.lostBy ? ' by ' + esc(r.lostBy) : '') + '</div>' : '') +
+      var lostSection = (r.lost ? '<div class="alert-lost">&#128680; Reported lost' + (r.lostAt ? ' at ' + esc(r.lostAt) : '') + (r.lostBy ? ' by ' + esc(r.lostBy) : '') + '</div>' : '') +
         '<div class="danger-row">' + lostBtn + trashBtn + '</div>';
 
       var tabs =
@@ -9059,14 +9091,16 @@
           '<div class="person-qr-label mono">Lanyard QR &middot; ' + esc(r.id) + '</div>' +
         '</div>';
 
-      // Two columns on a laptop (who they are | check-in list); one column on a phone, same order.
+      // Phone: identity, then the check-in list, then Mark as lost / Trash card.
+      // Laptop: identity left, check-in list right, lost/trash across the bottom.
       el.innerHTML =
         '<div class="person-layout">' +
           '<div class="person-col person-col-a">' +
             '<button class="back-link" data-action="backFromScanned" type="button">&larr; Back</button>' +
-            alreadyWarn + (unreg ? selfRegHtml(r) : regDone) + idCard + personActions + reprintBtns + personFactsHtml(r) + lostSection +
+            alreadyWarn + (unreg ? selfRegHtml(r) : regDone) + idCard + personActions + reprintBtns + personFactsHtml(r) +
           '</div>' +
           '<div class="person-col person-col-b">' + tabs + body + qrCard + '</div>' +
+          '<div class="person-lost">' + lostSection + '</div>' +
         '</div>';
 
       var qrBox = document.getElementById("personQrBox");
@@ -9360,7 +9394,7 @@
             '<br>&bull; ' + nShirt + ' shirt' + (nShirt === 1 ? '' : 's') + ' given' +
             '<br>&bull; ' + nPick + ' airport pickup' + (nPick === 1 ? '' : 's') +
           '</div>' +
-          '<div class="modal-sub">Times and staff names go too. Lost flags and printed lanyards aren\u2019t changed. This can\u2019t be undone.</div>' +
+          '<div class="modal-sub">Times and staff names go too. Lost flags and printed lanyards aren\u2019t changed. An Admin can undo this from the Change log.</div>' +
           '<label class="modal-sub" for="resetConfirmInput" style="color:var(--ink)">Type <strong>RESET</strong> to confirm</label>' +
           '<input class="text-input" id="resetConfirmInput" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" style="font-size:16px;text-align:center" value="' + esc(c.typed || '') + '">' +
           '<div class="modal-actions">' +
@@ -9409,7 +9443,7 @@
       m.innerHTML =
         '<div class="modal" role="dialog" aria-modal="true" aria-label="Reset printing">' +
           '<h3 class="modal-title">Are you sure?</h3>' +
-          '<div class="modal-sub" style="font-size:14px;color:var(--ink)">This marks all ' + printedNow + ' printed lanyard' + (printedNow === 1 ? '' : 's') + ' as <strong>not printed</strong>' + (BACKEND_URL ? ', in the Sheet too' : '') + '. It can\u2019t be undone.</div>' +
+          '<div class="modal-sub" style="font-size:14px;color:var(--ink)">This marks all ' + printedNow + ' printed lanyard' + (printedNow === 1 ? '' : 's') + ' as <strong>not printed</strong>' + (BACKEND_URL ? ', in the Sheet too' : '') + '. An Admin can undo this from the Change log.</div>' +
           '<div class="modal-sub">Walk-ins keep their blank cards and aren\u2019t changed.</div>' +
           '<div class="modal-actions">' +
             '<button class="btn" data-action="confirmNo" type="button">No</button>' +
@@ -9553,6 +9587,7 @@
       else if (action === "setFilter") keepPeopleScroll(function () { view.peopleFilters[t.getAttribute("data-key")] = t.getAttribute("data-value"); });
       else if (action === "toggleFilterFlag") keepPeopleScroll(function () { var fk = t.getAttribute("data-key"); view.peopleFilters[fk] = !view.peopleFilters[fk]; });
       else if (action === "loadMorePeople") keepPeopleScroll(function () { view.peopleLimit += PEOPLE_STEP; });
+      else if (action === "loadMorePrint") keepPeopleScroll(function () { view.printLimit += PEOPLE_STEP; });
       else if (action === "retakePhoto") retakePhoto(t.getAttribute("data-id"));
       else if (action === "quickPrint") setQuickPrint(t.getAttribute("data-id"), t.getAttribute("data-on") === "1");
       else if (action === "printTab") setPrintTab(t.getAttribute("data-tab"));

@@ -145,8 +145,24 @@
       return (u.protocol === "https:" && /(^|\.)script\.google(usercontent)?\.com$/i.test(host)) || (u.protocol === "http:" && (host === "127.0.0.1" || host === "localhost"));
     } catch (e) { return false; }
   }
+  function fetchTimeout(url, opts, ms) {
+    opts = opts || {};
+    var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    var timer = null;
+    if (ctrl) {
+      opts.signal = ctrl.signal;
+      timer = setTimeout(function () { ctrl.abort(); }, ms || 30000);
+    }
+    return fetch(url, opts).then(function (r) {
+      if (timer) clearTimeout(timer);
+      return r;
+    }, function (err) {
+      if (timer) clearTimeout(timer);
+      throw err;
+    });
+  }
   function info(extra) {
-    return fetch(api + (api.indexOf("?") === -1 ? "?" : "&") + "action=walkinInfo&key=" + encodeURIComponent(key) + (extra || "")).then(function (r) { return r.json(); });
+    return fetchTimeout(api + (api.indexOf("?") === -1 ? "?" : "&") + "action=walkinInfo&key=" + encodeURIComponent(key) + (extra || ""), {}, 30000).then(function (r) { return r.json(); });
   }
   function friendly(msg) {
     msg = String(msg || "");
@@ -264,7 +280,7 @@
     if (bad) { setErr("formErr", bad[1]); $(bad[0]).focus(); return; }
     btn.disabled = true; btn.textContent = "Sending…"; setErr("formErr", "");
     var again = function (msg) { btn.disabled = false; btn.textContent = "Send my details"; if (msg) setErr("formErr", msg); };
-    fetch(api, { method: "POST", body: JSON.stringify({ action: "walkinSubmit", key: key, token: token, id: cardId, name: f("name"), mobile: f("mobile"), email: f("email"), ward: f("ward"), photo: photoData }) })
+    fetchTimeout(api, { method: "POST", body: JSON.stringify({ action: "walkinSubmit", key: key, token: token, id: cardId, name: f("name"), mobile: f("mobile"), email: f("email"), ward: f("ward"), photo: photoData }) }, 45000)
       .then(function (r) { return r.json(); }).then(function (d) {
         if (!d || !d.ok) { again(friendly(d && d.error)); return; }
         again(); $("doneTitle").textContent = "Almost done, " + f("name").split(/\s+/)[0]; $("doneId").textContent = cardId; show("done");
