@@ -5230,7 +5230,7 @@
     }],
     ["Temple and airport", 32, function (r) {
       var ord = String(r.templeOrdinance || "").replace(/\s*(and confirmations|-\s*(fe)?male)\s*$/i, "");
-      return [ord || r.templeSession ? esc(ord || "Temple") + (r.templeSession ? " <b>" + esc(r.templeSession) + "</b>" : "") : "", r.templeBus ? "Temple bus " + esc(r.templeBus) : "", r.needsPickup ? "<b>Airport pickup</b> " + esc(r.pickupTime || "") : ""].filter(Boolean).join("<br>");
+      return [ord || r.templeSession ? esc(ord || "Temple") + (r.templeSession ? " <b>" + esc(r.templeSession) + "</b>" : "") : "", r.templeBus ? "Temple bus " + esc(r.templeBus) : "", r.needsPickup ? "<b>Airport</b> " + esc(r.pickupTime || "") : ""].filter(Boolean).join("<br>");
     }]
   ];
   // 0412345678 -> 0412 345 678. Anything else is left as it was typed.
