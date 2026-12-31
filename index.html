@@ -2955,6 +2955,7 @@
       fobGiven: r.fobGiven === undefined ? !!(localTasks[r.id] && localTasks[r.id].fobgiven) : !!r.fobGiven,
       fobGivenAt: friendlyTime(r.fobGivenAt), fobGivenBy: r.fobGivenBy || null,
       quickPrint: r.quickPrint || null,
+      late: r.late || "",   // around when they get here (the Late Check-in column)
       upgraded: !!r.upgraded,   // off-site to on-site (the Upgraded column)
       gender: r.gender || null,
       shirtsOrdered: r.shirtsOrdered || null,
@@ -5235,6 +5236,26 @@
   // Other > Upgrade to on-site: attendees scan this off the staff screen. Drawn on the phone, so it needs no signal.
   var UPGRADE_URL = "https://www.eventbrite.com.au/e/1991014604278/?discount=ONSITE75";
 
+  // Other > Late check-in: everyone with something in the Late Check-in column. Earliest first, arrived ones last.
+  function lateMinutes(t) {
+    var m = /(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(t);
+    if (!m) return 9999;
+    var h = Number(m[1]) % 12, pm = m[3] ? /pm/i.test(m[3]) : Number(m[1]) < 24;   // "7" on its own means the evening
+    return (Number(m[1]) > 12 ? Number(m[1]) : h + (pm ? 12 : 0)) * 60 + Number(m[2] || 0);
+  }
+  function lateHtml() {
+    var list = state.registrants.filter(function (r) { return r.late; }).sort(function (a, b) {
+      return (a.checkedIn ? 1 : 0) - (b.checkedIn ? 1 : 0) || lateMinutes(a.late) - lateMinutes(b.late) || a.name.localeCompare(b.name);
+    });
+    if (!list.length) return '<div class="empty-note">Nobody is down as late. Put a time in the Late Check-in column of the Sheet to add someone.</div>';
+    var here = list.filter(function (r) { return r.checkedIn; }).length;
+    return '<div class="list-total">' + (list.length - here) + ' still to come' + (here ? ', ' + here + ' here' : '') + '</div><div class="lanyard-list">' + list.map(function (r) {
+      var room = isOnsite(r) ? [r.college, String(r.block || "").trim(), r.room].filter(Boolean).join(" ") || "On-site, no room yet" : "Off-site";
+      return '<button class="lookup-item has-avatar" data-action="scan" data-id="' + esc(r.id) + '" type="button">' + avatarHtml(r) + '<span class="lookup-text"><span class="lookup-name">' + esc(r.name) + (r.checkedIn ? ' <span class="pill pill-in pill-sm">In</span>' : '') + '</span>' +
+        '<span class="lookup-meta"><b>' + esc(r.late) + '</b> &middot; ' + esc(room) + '</span></span></button>';
+    }).join("") + '</div>';
+  }
+
   function upgradedHtml() {
     var list = state.registrants.filter(function (r) { return r.upgraded; }).sort(function (a, b) { return a.name.localeCompare(b.name); });
     return '<div class="upgrade-head">Upgraded: ' + list.length + '</div>' +
@@ -6265,7 +6286,7 @@
         r.college || "", r.room || "", r.shirtSize || "", r.shirtColour || "", r.shirtPaid || "",
         r.walkin ? 1 : 0, r.needsPickup ? 1 : 0, r.pickupTime || "",
         r.formDone === false ? 0 : 1, r.needsReprint ? 1 : 0, r.photoOrig || (r.photo ? String(r.photo).slice(0, 120) : ""),
-        r.qrInserted ? 1 : 0, r.fobPrinted ? 1 : 0, r.fobLabelled ? 1 : 0, r.fobGiven ? 1 : 0, r.quickPrint || "", r.upgraded ? 1 : 0, r.shirtsOrdered || "");
+        r.qrInserted ? 1 : 0, r.fobPrinted ? 1 : 0, r.fobLabelled ? 1 : 0, r.fobGiven ? 1 : 0, r.quickPrint || "", r.upgraded ? 1 : 0, r.late || "", r.shirtsOrdered || "");
     }
     return parts.join("\u0001");
   }
@@ -6637,6 +6658,7 @@
     notready: '<path d="M8 3l4 6 4-6"/><rect x="6" y="9" width="12" height="12" rx="1.6"/><path d="M10 13l4 4M14 13l-4 4"/>',
     lanyard: '<path d="M8 3l4 6 4-6"/><rect x="6" y="9" width="12" height="12" rx="1.6"/><path d="M9.5 15.2l1.8 1.8 3.2-3.6"/>',
     envelope: '<rect x="3" y="6" width="18" height="13" rx="1.6"/><path d="M3.5 7.5l8.5 6 8.5-6"/>',
+    late: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.2 2"/>',
     upgrade: '<path d="M4 11 12 4l8 7v9H4z"/><path d="M12 17v-6M9.5 13.2 12 10.7l2.5 2.5"/>',
     helpers: '<circle cx="8" cy="12" r="4"/><path d="M12 12h9M17.5 12v3.5M21 12v2.5"/>',
     lists: '<path d="M7 9V4h10v5"/><rect x="3.5" y="9" width="17" height="7.5" rx="1.3"/><path d="M7 13.5h10V20.5H7z"/><path d="M9.5 16h5M9.5 18.3h5"/>',
@@ -8435,6 +8457,11 @@
               '<span class="lookup-name">Walk-ins</span>' +
               '<span class="lookup-meta">' + walkinCountAll + ' signed up on the day</span>' +
             '</span></button>' +
+            '<button class="lookup-item has-avatar" data-action="otherPage" data-page="late" type="button">' +
+              otherIcon("late") + '<span class="lookup-text">' +
+              '<span class="lookup-name">Late check-in</span>' +
+              '<span class="lookup-meta">' + (function () { var l = state.registrants.filter(function (r) { return r.late && !r.checkedIn; }).length; return l ? l + ' still to come' : 'Nobody still to come'; })() + '</span>' +
+            '</span></button>' +
             '<button class="lookup-item has-avatar" data-action="otherPage" data-page="upgrade" type="button">' +
               otherIcon("upgrade") + '<span class="lookup-text">' +
               '<span class="lookup-name">Upgrade to on-site</span>' +
@@ -8459,12 +8486,14 @@
         return;
       }
 
-      var pageTitle = view.otherPage === "upgrade" ? "Upgrade to on-site" : view.otherPage === "helpers" ? "Helpers" : view.otherPage === "lists" ? "List printer" : view.otherPage === "changelog" ? "Change log" : view.otherPage === "notready" ? "No lanyard yet" : view.otherPage === "lanyardqr" ? (view.scanJob ? scanJob().title : "Quick scanner") : view.otherPage === "followups" ? "Follow-ups" : view.otherPage === "airport" ? "Airport pickup" : (view.otherPage === "dietary" ? "Dietary requirements" : (view.otherPage === "walkins" ? "Walk-ins" : "Team rosters"));
+      var pageTitle = view.otherPage === "late" ? "Late check-in" : view.otherPage === "upgrade" ? "Upgrade to on-site" : view.otherPage === "helpers" ? "Helpers" : view.otherPage === "lists" ? "List printer" : view.otherPage === "changelog" ? "Change log" : view.otherPage === "notready" ? "No lanyard yet" : view.otherPage === "lanyardqr" ? (view.scanJob ? scanJob().title : "Quick scanner") : view.otherPage === "followups" ? "Follow-ups" : view.otherPage === "airport" ? "Airport pickup" : (view.otherPage === "dietary" ? "Dietary requirements" : (view.otherPage === "walkins" ? "Walk-ins" : "Team rosters"));
       caption.textContent = "Tap Back to return to the other lists.";
 
       var body = "";
       if (view.otherPage === "changelog") {
         body = changeLogHtml();
+      } else if (view.otherPage === "late") {
+        body = lateHtml();
       } else if (view.otherPage === "upgrade") {
         body = '<div class="card upgrade-card"><div class="upgrade-title">Scan to upgrade to on-site</div><img src="' + makeQrCanvas(UPGRADE_URL, 900, "M").toDataURL() + '" alt="QR code for the on-site ticket on Eventbrite"></div>' + upgradedHtml();
       } else if (view.otherPage === "helpers") {
@@ -9150,6 +9179,7 @@
 
       var flags = "";
       var flagPills = [];
+      if (r.late && !r.checkedIn) flagPills.push('<span class="pill pill-walkin">Late: ' + esc(r.late) + '</span>');
       if (r.upgraded) flagPills.push('<span class="pill pill-walkin">Upgraded to on-site</span>');
       if (roleOf(r)) flagPills.push('<span class="pill pill-walkin">' + esc(roleOf(r)) + '</span>');
       if (hasMasterKey(r)) flagPills.push('<span class="pill pill-neutral">Master key</span>');
