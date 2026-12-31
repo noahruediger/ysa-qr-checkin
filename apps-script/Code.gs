@@ -242,6 +242,7 @@ function rowToRegistrant_(row, map) {
     fobGivenBy: opt('Fob Received By'),
     // 'waiting' = on the quick print list, 'printed' = on it and already printed.
     quickPrint: quickPrintOf_(g('Quick Print')),
+    late: lateTime_(map['Late Check-in'] ? row[map['Late Check-in'] - 1] : ''),   // around when they'll get here
     upgraded: isYes_(opt('Upgraded')) || undefined,   // off-site to on-site; the Upgraded column on Registrants
     gender: opt('Gender'),
     shirtsOrdered: opt('Shirts Ordered'),
@@ -278,6 +279,12 @@ function rowToRegistrant_(row, map) {
   };
 }
 
+// "Around 7 PM" stays as typed; a real time in the cell reads "7:00 PM"; No or blank means not late.
+function lateTime_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone(), 'h:mm a');
+  var s = String(v == null ? '' : v).trim();
+  return !s || /^(no|false)$/i.test(s) ? undefined : s;
+}
 function quickPrintOf_(v) {
   var t = String(v == null ? '' : v).trim().toLowerCase();
   return t === 'yes' ? 'waiting' : (t === 'printed' ? 'printed' : null);
