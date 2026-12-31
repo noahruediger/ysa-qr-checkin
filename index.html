@@ -498,6 +498,7 @@
   .reg-qr-title { font-size: 15px; font-weight: 600; color: var(--ink); }
   .reg-qr-sub { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.4; }
   .upgrade-card { align-items: center; text-align: center; background: #fff; padding: 24px 20px 28px; }
+  .upgrade-head { margin: 20px 0 10px; font-size: 15px; font-weight: 600; }
   .upgrade-title { font-size: 20px; font-weight: 600; color: #161b1e; margin-bottom: 14px; }
   .upgrade-card img { display: block; width: min(460px, 78vw, 62vh); height: auto; margin: 0 auto; image-rendering: pixelated; }
   .reg-qr-box { display: flex; justify-content: center; }
@@ -2954,6 +2955,7 @@
       fobGiven: r.fobGiven === undefined ? !!(localTasks[r.id] && localTasks[r.id].fobgiven) : !!r.fobGiven,
       fobGivenAt: friendlyTime(r.fobGivenAt), fobGivenBy: r.fobGivenBy || null,
       quickPrint: r.quickPrint || null,
+      upgraded: !!r.upgraded,   // off-site to on-site (the Upgraded column)
       gender: r.gender || null,
       shirtsOrdered: r.shirtsOrdered || null,
       qrInsertedBy: r.qrInsertedBy || null,
@@ -5233,6 +5235,16 @@
   // Other > Upgrade to on-site: attendees scan this off the staff screen. Drawn on the phone, so it needs no signal.
   var UPGRADE_URL = "https://www.eventbrite.com.au/e/1991014604278/?discount=ONSITE75";
 
+  function upgradedHtml() {
+    var list = state.registrants.filter(function (r) { return r.upgraded; }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+    return '<div class="upgrade-head">Upgraded: ' + list.length + '</div>' +
+      (list.length ? '<div class="lanyard-list">' + list.map(function (r) {
+        // No room number here: attendees scan the QR off this same screen. Staff tap the name to see it.
+        return '<button class="lookup-item has-avatar" data-action="scan" data-id="' + esc(r.id) + '" type="button">' + avatarHtml(r) + '<span class="lookup-text"><span class="lookup-name">' + esc(r.name) + '</span>' +
+          '<span class="lookup-meta">' + (r.room ? '' : 'No room yet &middot; ') + (r.fobGiven ? 'Fob given' : 'No fob yet') + (r.quickPrint === "waiting" ? ' &middot; on the quick print list' : '') + '</span></span></button>';
+      }).join("") + '</div>' : '<div class="empty-note">Nobody yet.</div>');
+  }
+
   // ---------- Helpers ----------
   // AV, medical, security and couples: a room, a fob and a lanyard, but not attendees. They come from the
   // Helpers tab with IDs YSA-H001 onward and are kept apart from state.registrants, so counts, lists and
@@ -6253,7 +6265,7 @@
         r.college || "", r.room || "", r.shirtSize || "", r.shirtColour || "", r.shirtPaid || "",
         r.walkin ? 1 : 0, r.needsPickup ? 1 : 0, r.pickupTime || "",
         r.formDone === false ? 0 : 1, r.needsReprint ? 1 : 0, r.photoOrig || (r.photo ? String(r.photo).slice(0, 120) : ""),
-        r.qrInserted ? 1 : 0, r.fobPrinted ? 1 : 0, r.fobLabelled ? 1 : 0, r.fobGiven ? 1 : 0, r.quickPrint || "", r.shirtsOrdered || "");
+        r.qrInserted ? 1 : 0, r.fobPrinted ? 1 : 0, r.fobLabelled ? 1 : 0, r.fobGiven ? 1 : 0, r.quickPrint || "", r.upgraded ? 1 : 0, r.shirtsOrdered || "");
     }
     return parts.join("\u0001");
   }
@@ -8454,7 +8466,7 @@
       if (view.otherPage === "changelog") {
         body = changeLogHtml();
       } else if (view.otherPage === "upgrade") {
-        body = '<div class="card upgrade-card"><div class="upgrade-title">Scan to upgrade to on-site</div><img src="' + makeQrCanvas(UPGRADE_URL, 900, "M").toDataURL() + '" alt="QR code for the on-site ticket on Eventbrite"></div>';
+        body = '<div class="card upgrade-card"><div class="upgrade-title">Scan to upgrade to on-site</div><img src="' + makeQrCanvas(UPGRADE_URL, 900, "M").toDataURL() + '" alt="QR code for the on-site ticket on Eventbrite"></div>' + upgradedHtml();
       } else if (view.otherPage === "helpers") {
         body = helpersHtml();
       } else if (view.otherPage === "lists") {
@@ -9138,6 +9150,7 @@
 
       var flags = "";
       var flagPills = [];
+      if (r.upgraded) flagPills.push('<span class="pill pill-walkin">Upgraded to on-site</span>');
       if (roleOf(r)) flagPills.push('<span class="pill pill-walkin">' + esc(roleOf(r)) + '</span>');
       if (hasMasterKey(r)) flagPills.push('<span class="pill pill-neutral">Master key</span>');
       if (r.walkin) flagPills.push('<span class="pill pill-walkin">Walk-in</span>');
