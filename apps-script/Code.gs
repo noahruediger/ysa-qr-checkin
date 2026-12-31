@@ -242,6 +242,7 @@ function rowToRegistrant_(row, map) {
     fobGivenBy: opt('Fob Received By'),
     // 'waiting' = on the quick print list, 'printed' = on it and already printed.
     quickPrint: quickPrintOf_(g('Quick Print')),
+    upgraded: isYes_(opt('Upgraded')) || undefined,   // off-site to on-site; the Upgraded column on Registrants
     gender: opt('Gender'),
     shirtsOrdered: opt('Shirts Ordered'),
     ticket: opt('Ticket'),
