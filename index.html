@@ -3130,7 +3130,14 @@
     });
     staffListAt = Date.now();
     var mine = staffList.filter(function (x) { return x.deviceId === deviceId; })[0];
-    if (mine && myAccess && myAccess.status === "Approved" && mine.role) myAccess.role = mine.role;   // role changed while the app was open
+    // The Sheet only sends this list to approved phones, so being on it says what this phone is. Relying on the
+    // sign-in message alone hid requests from a Super Admin all session whenever that one message failed.
+    if (mine) myAccess = { status: "Approved", role: mine.role || (myAccess && myAccess.role) || "", name: mine.name || staffName };
+    updateAccessBadge();
+  }
+  function updateAccessBadge() {
+    var b = document.getElementById("tabSettingsBtn");
+    if (b) b.classList.toggle("has-badge", canApproveHere() && pendingStaff().length > 0);
   }
 
   // showErrors = the person just typed their name, so it counts as a change (and shows in the sync box).
@@ -3189,7 +3196,7 @@
   setInterval(function () {
     if (!BACKEND_URL || document.hidden) return;
     var dashOpen = view.screen === "tab" && view.activeTab === "dashboard";
-    if (Date.now() - lastHeartbeat >= (dashOpen ? HEARTBEAT_DASH_MS : HEARTBEAT_MS)) heartbeat();
+    if (Date.now() - lastHeartbeat >= (dashOpen || canApproveHere() ? HEARTBEAT_DASH_MS : HEARTBEAT_MS)) heartbeat();   // phones that approve people hear about requests sooner
   }, 15000);
   document.addEventListener("visibilitychange", function () {
     if (document.hidden || !BACKEND_URL) return;
@@ -9613,7 +9620,7 @@
     var scanBtn = document.getElementById("tabScanBtn");
     var lock = document.getElementById("tabPrintLock");
     if (dashboardBtn) dashboardBtn.classList.toggle("active", view.activeTab === "dashboard");
-    if (settingsBtn) settingsBtn.classList.toggle("has-badge", canApproveHere() && pendingStaff().length > 0);
+    updateAccessBadge();
     if (printBtn) printBtn.classList.toggle("active", view.activeTab === "print");
     if (peopleBtn) peopleBtn.classList.toggle("active", view.activeTab === "people");
     if (otherBtn) otherBtn.classList.toggle("active", view.activeTab === "other");
