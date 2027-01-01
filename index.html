@@ -1385,6 +1385,11 @@
 
   /* ---------- Print output (physical lanyards: 82mm x 130mm portrait cards, 4 per A4 sheet) ---------- */
   .print-sheet { display: none; }
+  /* iPhones enlarge text in wide boxes unless told not to. */
+  .print-sheet, .pdf-host, .print-preview-holder, .hold-namebox { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  .pdf-host { position: fixed; left: -3000px; top: 0; width: 210mm; background: #fff; pointer-events: none; }
+  .pdf-ready { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-m); background: var(--surface); }
+  .pdf-ready a.btn { text-align: center; text-decoration: none; box-sizing: border-box; }
   @page { size: A4 portrait; margin: 0; }
   @media print {
     body.printing > *:not(.print-sheet) { display: none !important; }
@@ -4853,6 +4858,7 @@
   function closeQuickPrint() {
     if (view.printPage !== "quick" || view.printBusy) return;
     view.printPage = null;
+    dropPdf();
     view.selected = view.mainSelected || new Set();
     view.mainSelected = null;
     view.printToast = "";
@@ -4869,9 +4875,11 @@
     };
     var btn = function (r, on, label) { return '<button class="btn btn-sm" data-action="quickPrint" data-on="' + on + '" data-id="' + esc(r.id) + '" type="button">' + label + '</button>'; };
     var n = view.selected.size;
+    preloadQuickPhotos(waiting);
     el.innerHTML =
       printTabsHtml() +
       '<h2 class="screen-title">Quick print list</h2>' +
+      pdfReadyHtml() +
       (view.printToast ? '<div class="toast">' + esc(view.printToast) + '</div>' : '') +
       '<div class="print-layout"><div class="print-col">' +
         '<div data-pscope="quick">' + presetPanelHtml("quick", n) + '</div>' +
@@ -4880,7 +4888,11 @@
         (waiting.length ? waiting.map(function (r) {
           return '<div class="quick-row"><label><input type="checkbox" data-action="toggleSelect" data-id="' + esc(r.id) + '"' + (view.selected.has(r.id) ? ' checked' : '') + '>' + text(r) + '</label>' + btn(r, 0, 'Remove') + '</div>';
         }).join("") : '<div class="empty-note">Nobody waiting. Open a person and tap &ldquo;Send to quick print&rdquo;.</div>') +
-        '<button class="btn btn-primary btn-block btn-lg" data-action="generatePrint" type="button"' + (n && !view.printBusy ? '' : ' disabled') + '>' + (view.printBusy ? 'Loading photos…' : 'Print ' + n + (n === 1 ? ' lanyard' : ' lanyards')) + '</button>' +
+        (function () {
+          var off = n && !view.printBusy ? '' : ' disabled', wide = isWide(), what = n + (n === 1 ? ' lanyard' : ' lanyards');
+          var pdf = '<button class="btn btn-block' + (wide ? '' : ' btn-primary btn-lg') + '" data-action="makePdf" type="button"' + off + '>' + (view.printBusy ? 'Working\u2026' : 'Make PDF' + (wide ? '' : ' (' + what + ')')) + '</button>';
+          return wide ? '<button class="btn btn-primary btn-block btn-lg" data-action="generatePrint" type="button"' + off + '>' + (view.printBusy ? 'Loading photos\u2026' : 'Print ' + what) + '</button>' + pdf : pdf;
+        })() +
         (printed.length ? '<div class="task-head"><span>Printed</span><span class="mono">' + printed.length + '</span></div>' + printed.map(function (r) {
           return '<div class="quick-row">' + text(r) + btn(r, 1, 'Print again') + btn(r, 0, 'Remove') + '</div>';
         }).join("") : '') +
@@ -7192,7 +7204,7 @@
         })
         .catch(localCopy);
     };
-    var start = big || (url.indexOf("data:") === 0 ? url : "");
+    var start = (big && big.replace("sz=w2000", "sz=w1000")) || (url.indexOf("data:") === 0 ? url : "");   // w1000 is plenty for a 49 mm photo
     tryUrl(start, function () {
       if (big && start !== url) { tryUrl(url, viaSheet); return; }
       if (url.indexOf("data:") === 0) { done(null); return; }
@@ -7968,6 +7980,166 @@
     if (view.screen === "tab" && view.activeTab === "print") renderPrintPreview();
   });
 
+  // ---------- quick print as a PDF ----------
+  // Phones print web pages unreliably, so this draws the same cards as print into a real A4 PDF, which can be
+  // shared, saved or printed. Each page is drawn onto a canvas from the page's own layout, so it matches the print.
+  var PDF_DPI = 250;
+  function pdfText(ctx, node, k, ox, oy) {
+    var text = node.nodeValue;
+    if (!text || !text.trim()) return;
+    var el = node.parentElement, cs = getComputedStyle(el), range = document.createRange(), chars = [], i, rc;
+    for (i = 0; i < text.length;) {
+      var step = text.codePointAt(i) > 0xffff ? 2 : 1;
+      range.setStart(node, i); range.setEnd(node, i + step);
+      rc = range.getClientRects()[0];
+      if (rc && (rc.width || rc.height)) chars.push({ c: text.substr(i, step), x: rc.left, y: rc.top, r: rc.right, b: rc.bottom });
+      i += step;
+    }
+    if (!chars.length) return;
+    var lines = [];
+    chars.forEach(function (ch) {
+      var l = lines[lines.length - 1];
+      if (!l || Math.abs(l[0].y - ch.y) > 3) lines.push([ch]); else l.push(ch);
+    });
+    // Text cut short (long allergies, room names) ends in "…", like on screen.
+    var box = el.getBoundingClientRect(), fits;
+    if (cs.overflowX === "hidden") {
+      fits = lines.filter(function (l) { return l[0].b <= box.bottom + 3; });
+      if (fits.length && fits.length < lines.length) { lines = fits; lines[lines.length - 1].more = true; }
+      lines.forEach(function (l) { while (l.length > 1 && l[l.length - 1].r > box.right + 1) { l.pop(); l.more = true; } });
+    }
+    var px = parseFloat(cs.fontSize), upper = cs.textTransform === "uppercase";
+    ctx.font = cs.fontStyle + " " + cs.fontWeight + " " + (px * k) + "px " + cs.fontFamily;
+    ctx.fillStyle = cs.color; ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
+    var m = ctx.measureText("Hg"), up = m.fontBoundingBoxAscent || px * k * 0.93, down = m.fontBoundingBoxDescent || px * k * 0.24;
+    var spaced = parseFloat(cs.letterSpacing) > 0;
+    lines.forEach(function (l) {
+      if (l.more) { var dots = ctx.measureText("\u2026").width / k; while (l.length > 1 && l[l.length - 1].r + dots > box.right) l.pop(); var e = l[l.length - 1]; l.push({ c: "\u2026", x: e.r, y: e.y, r: e.r + dots, b: e.b }); }
+      var y = ((l[0].y + l[0].b) / 2 - oy) * k + (up - down) / 2;
+      if (spaced || l.more) l.forEach(function (ch) { ctx.fillText(upper ? ch.c.toUpperCase() : ch.c, (ch.x - ox) * k, y); });
+      else { var s = l.map(function (ch) { return ch.c; }).join(""); ctx.fillText(upper ? s.toUpperCase() : s, (l[0].x - ox) * k, y); }
+    });
+  }
+  function pdfRound(ctx, x, y, w, h, r) {
+    r = Math.max(0, Math.min(r, w / 2, h / 2));
+    ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  }
+  function pdfPhoto(img, w, h, grey) {
+    var c = document.createElement("canvas"); c.width = Math.round(w); c.height = Math.round(h);
+    var x = c.getContext("2d"), s = Math.max(w / img.naturalWidth, h / img.naturalHeight), dw = img.naturalWidth * s, dh = img.naturalHeight * s;
+    x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
+    if (grey) {   // Safari has no canvas filters
+      var d = x.getImageData(0, 0, c.width, c.height), p = d.data;
+      for (var i = 0; i < p.length; i += 4) p[i] = p[i + 1] = p[i + 2] = p[i] * 0.2126 + p[i + 1] * 0.7152 + p[i + 2] * 0.0722;
+      x.putImageData(d, 0, 0);
+    }
+    return c;
+  }
+  function pdfDraw(ctx, el, k, ox, oy) {
+    var cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden") return;
+    var b = el.getBoundingClientRect(), x = (b.left - ox) * k, y = (b.top - oy) * k, w = b.width * k, h = b.height * k;
+    var rad = Math.min(parseFloat(cs.borderTopLeftRadius) || 0, b.width / 2, b.height / 2) * k;
+    ctx.save();
+    if (cs.backgroundColor && !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(cs.backgroundColor) && w && h) { pdfRound(ctx, x, y, w, h, rad); ctx.fillStyle = cs.backgroundColor; ctx.fill(); }
+    var bt = (parseFloat(cs.borderTopWidth) || 0) * k, bl = (parseFloat(cs.borderLeftWidth) || 0) * k, bb = (parseFloat(cs.borderBottomWidth) || 0) * k;
+    var dash = function (st, t) { ctx.setLineDash(/dash|dot/.test(st) ? [Math.max(t * 3, 6), Math.max(t * 3, 6)] : []); };
+    if (bt && bl && bb) { ctx.lineWidth = bt; ctx.strokeStyle = cs.borderTopColor; dash(cs.borderTopStyle, bt); pdfRound(ctx, x + bt / 2, y + bt / 2, w - bt, h - bt, rad - bt / 2); ctx.stroke(); }
+    else if (bt && cs.borderTopStyle !== "none") { ctx.lineWidth = bt; ctx.strokeStyle = cs.borderTopColor; dash(cs.borderTopStyle, bt); ctx.beginPath(); ctx.moveTo(x, y + bt / 2); ctx.lineTo(x + w, y + bt / 2); ctx.stroke(); }
+    else if (bl && cs.borderLeftStyle !== "none") { ctx.lineWidth = bl; ctx.strokeStyle = cs.borderLeftColor; dash(cs.borderLeftStyle, bl); ctx.beginPath(); ctx.moveTo(x + bl / 2, y); ctx.lineTo(x + bl / 2, y + h); ctx.stroke(); }
+    ctx.setLineDash([]);
+    if (cs.outlineStyle !== "none" && parseFloat(cs.outlineWidth)) { var ow = parseFloat(cs.outlineWidth) * k, oo = (parseFloat(cs.outlineOffset) || 0) * k + ow / 2; ctx.lineWidth = ow; ctx.strokeStyle = cs.outlineColor; dash(cs.outlineStyle, ow); ctx.strokeRect(x - oo, y - oo, w + 2 * oo, h + 2 * oo); ctx.setLineDash([]); }
+    if (cs.overflowX === "hidden" && w && h) { pdfRound(ctx, x, y, w, h, rad); ctx.clip(); }
+    if (el.tagName === "CANVAS") { ctx.imageSmoothingEnabled = false; ctx.drawImage(el, x, y, w, h); ctx.imageSmoothingEnabled = true; }
+    else if (el.tagName === "IMG") { if (el.naturalWidth && w && h) { pdfRound(ctx, x, y, w, h, rad); ctx.clip(); ctx.drawImage(pdfPhoto(el, w, h, /grayscale/.test(cs.filter || cs.webkitFilter || "")), x, y, w, h); } }
+    else Array.prototype.forEach.call(el.childNodes, function (n) { if (n.nodeType === 3) pdfText(ctx, n, k, ox, oy); else if (n.nodeType === 1) pdfDraw(ctx, n, k, ox, oy); });
+    ctx.restore();
+  }
+  function pdfBytes(s) { var a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i) & 255; return a; }
+  // jpegs: [{ data: Uint8Array, w, h }], one full A4 page each.
+  function pdfFromJpegs(jpegs) {
+    var parts = [], at = 0, offs = [], W = 595.276, H = 841.89;
+    var put = function (d) { if (typeof d === "string") d = pdfBytes(d); parts.push(d); at += d.length; };
+    var obj = function (n, body, data) { offs[n] = at; put(n + " 0 obj\n" + body); if (data) { put("\nstream\n"); put(data); put("\nendstream"); } put("\nendobj\n"); };
+    put("%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n");
+    obj(1, "<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /PrintScaling /None >> >>");
+    obj(2, "<< /Type /Pages /Count " + jpegs.length + " /Kids [" + jpegs.map(function (_, i) { return (3 + i * 3) + " 0 R"; }).join(" ") + "] >>");
+    jpegs.forEach(function (j, i) {
+      var n = 3 + i * 3, draw = "q " + W + " 0 0 " + H + " 0 0 cm /I Do Q";
+      obj(n, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + W + " " + H + "] /Resources << /XObject << /I " + (n + 2) + " 0 R >> >> /Contents " + (n + 1) + " 0 R >>");
+      obj(n + 1, "<< /Length " + draw.length + " >>", draw);
+      obj(n + 2, "<< /Type /XObject /Subtype /Image /Width " + j.w + " /Height " + j.h + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + j.data.length + " >>", j.data);
+    });
+    var total = 3 + jpegs.length * 3, start = at;
+    put("xref\n0 " + total + "\n0000000000 65535 f \n" + offs.slice(1).map(function (o) { return ("000000000" + o).slice(-10) + " 00000 n \n"; }).join(""));
+    put("trailer\n<< /Size " + total + " /Root 1 0 R >>\nstartxref\n" + start + "\n%%EOF\n");
+    return new Blob(parts, { type: "application/pdf" });
+  }
+  function dropPdf() { if (view.pdfReady) { URL.revokeObjectURL(view.pdfReady.url); view.pdfReady = null; } }
+  function buildPdf(ids, st) {
+    printPhotoToast("Making the PDF\u2026");
+    var host = document.createElement("div");
+    host.className = "pdf-host"; document.body.appendChild(host);
+    var stop = function (e) { host.remove(); view.printBusy = false; view.printToast = "Couldn\u2019t make the PDF (" + friendlyErr(e && e.message) + "). Try again, or print from the laptop."; render(); };
+    var go = function () {
+      try {
+        renderPrintCards(ids, st, host);
+        var pages = Array.prototype.slice.call(host.querySelectorAll(".print-page, .fold-page")), out = [], c = document.createElement("canvas"), ctx = c.getContext("2d");
+        c.width = Math.round(210 / 25.4 * PDF_DPI); c.height = Math.round(297 / 25.4 * PDF_DPI);
+        var loaded = Promise.all(Array.prototype.map.call(host.querySelectorAll("img"), function (im) { return im.complete ? 1 : new Promise(function (ok) { im.onload = im.onerror = ok; }); }));
+        var next = function () {
+          if (out.length === pages.length) {
+            host.remove(); c.width = c.height = 1;
+            var blob = pdfFromJpegs(out), name = (ids.length === 1 ? "lanyard " + ids[0] : ids.length + " lanyards") + ".pdf";
+            dropPdf();
+            view.pdfReady = { url: URL.createObjectURL(blob), name: name, n: ids.length, missing: printPhotosMissing, file: typeof File === "function" ? new File([blob], name, { type: "application/pdf" }) : null };
+            printPhotosMissing = 0;
+            ids.forEach(function (id) { view.selected.delete(id); });
+            view.printBusy = false; view.printToast = ""; render();
+            var s = document.getElementById("screen"); if (s && s.scrollTo) s.scrollTo(0, 0);
+            markPrintedThen(ids, function () { if (!viewBlocksRefreshRender()) renderKeepingScroll(); });   // saves on its own; the PDF is already there
+            return;
+          }
+          try {
+            var pg = pages[out.length], b = pg.getBoundingClientRect(), k = c.width / b.width;
+            ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+            pdfDraw(ctx, pg, k, b.left, b.top);
+            c.toBlob(function (bl) {
+              if (!bl) { stop(new Error("out of memory")); return; }
+              var fr = new FileReader();
+              fr.onload = function () { out.push({ data: new Uint8Array(fr.result), w: c.width, h: c.height }); next(); };
+              fr.onerror = function () { stop(fr.error); };
+              fr.readAsArrayBuffer(bl);
+            }, "image/jpeg", 0.88);
+          } catch (e) { stop(e); }
+        };
+        loaded.then(next);
+      } catch (e) { stop(e); }
+    };
+    if (document.fonts && document.fonts.load) {
+      var waitFonts = Promise.all(["700 20px 'IBM Plex Sans'", "600 20px 'IBM Plex Sans'", "500 20px 'IBM Plex Sans'", "400 20px 'IBM Plex Sans'", "400 20px 'IBM Plex Mono'"].map(function (f) { return document.fonts.load(f); }));
+      Promise.race([waitFonts, new Promise(function (ok) { setTimeout(ok, 3000); })]).then(go, go);
+    } else go();
+  }
+  function pdfReadyHtml() {
+    var p = view.pdfReady; if (!p) return "";
+    var share = false; try { share = !!(p.file && navigator.canShare && navigator.canShare({ files: [p.file] })); } catch (e) { /* no sharing here */ }
+    return '<div class="pdf-ready"><strong>PDF ready: ' + p.n + (p.n === 1 ? ' lanyard' : ' lanyards') + '</strong>' +
+      (p.missing ? '<div>' + p.missing + (p.missing === 1 ? ' photo' : ' photos') + ' wouldn\u2019t load, so initials are used instead.</div>' : '') +
+      (share ? '<button class="btn btn-primary btn-block btn-lg" data-action="sharePdf" type="button">Print, save or send</button>' : '') +
+      '<a class="btn btn-block' + (share ? '' : ' btn-primary btn-lg') + '" href="' + esc(p.url) + '" target="_blank" rel="noopener"' + (share ? '' : ' download="' + esc(p.name) + '"') + '>' + (share ? 'Open PDF' : 'Download PDF') + '</a>' +
+      '<div class="screen-sub" style="margin:0">Print on A4 at 100%, one side. They\u2019re marked as printed.</div></div>';
+  }
+  function sharePdf() {
+    var p = view.pdfReady; if (!p || !p.file) return;
+    navigator.share({ files: [p.file], title: p.name }).catch(function (e) { if (e && e.name !== "AbortError") { view.printToast = "Sharing didn\u2019t open. Tap Open PDF instead."; render(); } });
+  }
+  // Photos for people on the quick print list load as soon as the list is open, so the PDF doesn't wait for them.
+  function preloadQuickPhotos(people) {
+    var ids = people.filter(function (r) { return r.photo && printPhotoCache[photoCacheKey(r)] === undefined && !printPhotoWait[photoCacheKey(r)]; }).slice(0, 40).map(function (r) { return r.id; });
+    if (ids.length) prepareDuplexPhotos(ids, PSCOPE.quick.st || presetSettings(findPreset("holder1")), function () {});
+  }
+
   function finishPrint(ids) {
     lastPrintedBatch = ids.slice();
     var keepRest = !!(curPrint().st.duplex && view.selected.size > ids.length);
@@ -7989,7 +8161,8 @@
     window.print();
   }
 
-  function markPrintedThen(ids) {
+  function markPrintedThen(ids, next) {
+    next = next || finishPrint;
     if (BACKEND_URL) {
       setConnStatus("Marking printed…", false);
       apiPost({ action: "markPrinted", ids: ids }).then(function (res) {
@@ -8003,20 +8176,21 @@
         } else {
           setConnStatus("Marking printed failed — " + (res && res.error), false);
         }
-        finishPrint(ids);
-      }).catch(function (err) { setConnStatus("Marking printed failed — " + err, false); finishPrint(ids); });
+        next(ids);
+      }).catch(function (err) { setConnStatus("Marking printed failed — " + err, false); next(ids); });
       return;
     }
     ids.forEach(function (id) {
       var r = byId(state.registrants, id);
       if (r) { r.qrPrinted = true; r.qrPrintedAt = nowTime(); r.needsReprint = false; if (r.quickPrint === "waiting") r.quickPrint = "printed"; }
     });
-    finishPrint(ids);
+    next(ids);
   }
 
-  function generateAndPrint() {
+  function generateAndPrint(asPdf) {
     var ids = Array.from(view.selected);
     if (!ids.length || view.printBusy) return;
+    view.printAsPdf = asPdf === true;
     var st = curPrint().st;
     if (st.duplex) {
       ids = duplexJob(ids).ids;
@@ -8027,6 +8201,10 @@
       loadBatchPhotos(ids, st, function () { photosReadyThenPrint(ids, st); });
       return;
     }
+    outputCards(ids, st);
+  }
+  function outputCards(ids, st) {
+    if (view.printAsPdf) { view.printBusy = true; buildPdf(ids, st); return; }
     renderPrintCards(ids, st);
     markPrintedThen(ids);
   }
@@ -8040,8 +8218,7 @@
       return;
     }
     printPhotosMissing = 0;
-    renderPrintCards(ids, st);
-    markPrintedThen(ids);
+    outputCards(ids, st);
   }
   function retryMissingPhotos(c) {
     var st = curPrint().st;
@@ -8053,8 +8230,7 @@
   }
   function printWithMissingPhotos(c) {
     printPhotosMissing = c.names.length;
-    renderPrintCards(c.ids, curPrint().st);
-    markPrintedThen(c.ids);
+    outputCards(c.ids, curPrint().st);
   }
 
   // One-person reprint: existing holder one-sided layout. Does not mark printed
@@ -9871,6 +10047,8 @@
       else if (action === "markReprintDone") markReprintDone(t.getAttribute("data-id"));
       else if (action === "clearSelection") clearSelection();
       else if (action === "generatePrint") generateAndPrint();
+      else if (action === "makePdf") generateAndPrint(true);
+      else if (action === "sharePdf") sharePdf();
       else if (action === "viewPhoto") { view.photoView = t.getAttribute("data-id"); render(); }
       else if (action === "viewerRetake") { var vr = view.photoView; view.photoView = null; render(); retakePhoto(vr); }
       else if (action === "viewerCrop") { var vc = view.photoView; view.photoView = null; render(); cropPhoto(vc); }
