@@ -1389,6 +1389,8 @@
   @media print {
     body.printing > *:not(.print-sheet) { display: none !important; }
     body.printing { background: #fff; margin: 0; }
+    /* Safari checks phone-only rules against the screen, not the paper, so undo the pinned full-screen app. */
+    html, body { overflow: visible !important; height: auto !important; }
     .print-sheet { display: block !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   }
   /* Card + page styles: used for the real print (inside .print-sheet, hidden on screen) and for the
@@ -8231,9 +8233,16 @@
     });
   }
 
-  window.addEventListener("afterprint", function () {
+  // iPhones send "afterprint" as soon as the print screen opens, before the pages are drawn. Taking "printing"
+  // off right then printed the app screen behind the lanyards. It only affects paper, so it stays until the
+  // next tap or key in the app (taps on the print screen itself never reach the page).
+  function endPrinting() {
+    ["pointerdown", "click", "keydown"].forEach(function (t) { document.removeEventListener(t, endPrinting, true); });
     document.body.classList.remove("printing");
     var land = document.getElementById("landscapePage"); if (land) land.remove();
+  }
+  window.addEventListener("afterprint", function () {
+    ["pointerdown", "click", "keydown"].forEach(function (t) { document.addEventListener(t, endPrinting, true); });
     render();
   });
 
